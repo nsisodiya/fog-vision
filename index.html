@@ -53,6 +53,7 @@
   <button data-preset="dense">Dense fog</button>
   <button data-preset="lane">Lane assist</button>
   <button data-preset="night">Night boost</button>
+  <button data-preset="toon">Cartoon</button>
   <button data-preset="off">Off</button>
   <span class="sep"></span>
   <button id="bCompare">Compare</button>
@@ -88,15 +89,23 @@ var PARAMS = [
   { k:'nr',    name:'Temporal denoise', min:0, max:0.95, step:0.01 },
   { k:'dn',    name:'Spatial denoise', min:0, max:1, step:0.01 },
   { k:'edge',  name:'Lane / edge highlight', min:0, max:1, step:0.01 },
-  { k:'mono',  name:'Monochrome', min:0, max:1, step:0.01 }
+  { k:'mono',  name:'Monochrome', min:0, max:1, step:0.01 },
+  { k:'toon',  name:'Cartoon mode (0 = off, 1 = on)', min:0, max:1, step:1 },
+  { k:'levels',name:'Cartoon tone levels', min:2, max:10, step:1 },
+  { k:'ink',   name:'Cartoon outline strength', min:0, max:1, step:0.01 },
+  { k:'abst',  name:'Cartoon smoothing', min:0, max:1, step:0.01 }
 ];
+var TOON_OFF = { toon:0, levels:5, ink:.9, abst:.55 };
 var PRESETS = {
   light: { omega:.60, cgain:2.5, flat:.30, expo:1.10, gam:.95, nr:.30, dn:.30, edge:0,   mono:0 },
   dense: { omega:.88, cgain:5,   flat:.55, expo:1.25, gam:.85, nr:.40, dn:.55, edge:0,   mono:0 },
   lane:  { omega:.88, cgain:6,   flat:.60, expo:1.20, gam:.85, nr:.45, dn:.65, edge:.85, mono:1 },
   night: { omega:.30, cgain:3,   flat:.70, expo:1.80, gam:.70, nr:.50, dn:.70, edge:0,   mono:0 },
-  off:   { omega:0,   cgain:1,   flat:0,   expo:1,    gam:1,   nr:0,   dn:0,   edge:0,   mono:0 }
+  off:   { omega:0,   cgain:1,   flat:0,   expo:1,    gam:1,   nr:0,   dn:0,   edge:0,   mono:0 },
+  toon:  { omega:.88, cgain:4,   flat:.60, expo:1.20, gam:.85, nr:.60, dn:.60, edge:.75, mono:0,
+           toon:1, levels:5, ink:.9, abst:.55 }
 };
+['light','dense','lane','night','off'].forEach(function (k) { PRESETS[k] = Object.assign({}, TOON_OFF, PRESETS[k]); });
 var STORE = 'fogvision.v1';
 var state = { preset:'dense', p:Object.assign({}, PRESETS.dense), compare:false, split:0.5 };
 try {
@@ -206,6 +215,103 @@ var FS_FINAL = HEAD +
   '  gl_FragColor = vec4(K, 1.0);\n' +
   '}';
 
+// ---------- Cartoon (image abstraction) shaders, run at 1/2 resolution ----------
+var TOONHEAD = HEAD +
+  // structure tensor (E, F, G) -> unit gradient direction (major eigenvector)
+  'vec2 gradDir(vec4 t){ float E = t.r, F = t.g*2.0 - 1.0, G = t.b;\n' +
+  '  float d = sqrt((E-G)*(E-G) + 4.0*F*F); float l1 = 0.5*(E + G + d);\n' +
+  '  vec2 g = vec2(l1 - G, F); float n = length(g);\n' +
+  '  if (n < 1e-4) return E >= G ? vec2(1.0, 0.0) : vec2(0.0, 1.0);\n' +
+  '  return g / n; }\n';
+
+var FS_COPY = HEAD + 'uniform sampler2D uSrc; void main(){ gl_FragColor = vec4(texture2D(uSrc, v).rgb, 1.0); }';
+
+// Sobel -> structure tensor. The gradient is stored as unit direction * sqrt(clamped magnitude), so
+// E,F,G scale linearly with edge strength and survive 8-bit storage.
+var FS_ST = HEAD +
+  'uniform sampler2D uSrc; uniform vec2 uTs;\n' +
+  'float L(vec2 o){ return lum(texture2D(uSrc, v + o*uTs).rgb); }\n' +
+  'void main(){\n' +
+  '  float tl = L(vec2(-1.0, 1.0)), tc = L(vec2(0.0, 1.0)), tr = L(vec2(1.0, 1.0));\n' +
+  '  float ml = L(vec2(-1.0, 0.0)),                         mr = L(vec2(1.0, 0.0));\n' +
+  '  float bl = L(vec2(-1.0,-1.0)), bc = L(vec2(0.0,-1.0)), br = L(vec2(1.0,-1.0));\n' +
+  '  vec2 g = vec2((tr + 2.0*mr + br) - (tl + 2.0*ml + bl), (tl + 2.0*tc + tr) - (bl + 2.0*bc + br));\n' +
+  '  float m = length(g);\n' +
+  '  vec2 u = m > 1e-5 ? g/m * sqrt(clamp(m*4.0, 0.0, 1.0)) : vec2(0.0);\n' +
+  '  gl_FragColor = vec4(u.x*u.x, u.x*u.y*0.5 + 0.5, u.y*u.y, 1.0); }';
+
+// Orientation-aligned separable bilateral filter: across edges (uAlong=0), then along them (uAlong=1).
+var FS_BILAT = TOONHEAD +
+  'uniform sampler2D uSrc, uST; uniform vec2 uTs; uniform float uAlong, uSr;\n' +
+  'void main(){\n' +
+  '  vec2 g = gradDir(texture2D(uST, v));\n' +
+  '  vec2 d = uAlong > 0.5 ? vec2(-g.y, g.x) : g;\n' +
+  '  float st = uAlong > 0.5 ? 1.5 : 1.0, sig = uAlong > 0.5 ? 4.0 : 2.0;\n' +
+  '  float k = 1.0/(2.0*uSr*uSr);\n' +
+  '  vec3 c = texture2D(uSrc, v).rgb, s = c; float ws = 1.0;\n' +
+  '  for (int i = 1; i <= 5; i++) {\n' +
+  '    float x = float(i)*st; float wsp = exp(-x*x/(2.0*sig*sig));\n' +
+  '    vec3 a = texture2D(uSrc, v + d*x*uTs).rgb, b = texture2D(uSrc, v - d*x*uTs).rgb;\n' +
+  '    vec3 da = a - c, db = b - c;\n' +
+  '    float wa = wsp*exp(-dot(da, da)*k), wb = wsp*exp(-dot(db, db)*k);\n' +
+  '    s += a*wa + b*wb; ws += wa + wb; }\n' +
+  '  gl_FragColor = vec4(s/ws, 1.0); }';
+
+// R: difference of Gaussians across the edge (outlines). G: bright-ridge detector at two widths (lane paint).
+var FS_DOG = TOONHEAD +
+  'uniform sampler2D uSrc, uST; uniform vec2 uTs;\n' +
+  'float Ls(vec2 o){ return lum(texture2D(uSrc, v + o*uTs).rgb); }\n' +
+  'void main(){\n' +
+  '  vec2 g = gradDir(texture2D(uST, v));\n' +
+  '  float s1 = 0.0, w1 = 0.0, s2 = 0.0, w2 = 0.0;\n' +
+  '  for (int i = -5; i <= 5; i++) {\n' +
+  '    float x = float(i); float l = Ls(g*x);\n' +
+  '    float a = exp(-x*x*0.5), b = exp(-x*x/5.12);\n' +
+  '    s1 += l*a; w1 += a; s2 += l*b; w2 += b; }\n' +
+  '  float D = s1/w1 - s2/w2;\n' +
+  '  float L0 = Ls(vec2(0.0));\n' +
+  '  float r1 = min(L0 - Ls(g*2.5), L0 - Ls(-g*2.5));\n' +
+  '  float r2 = min(L0 - Ls(g*6.0), L0 - Ls(-g*6.0));\n' +
+  '  gl_FragColor = vec4(clamp(D*3.0 + 0.5, 0.0, 1.0), clamp(max(r1, r2)*2.0, 0.0, 1.0), 0.0, 1.0); }';
+
+// Line integral along the edge-tangent flow: joins broken edges into long, smooth, straight strokes.
+var FS_FLOW = TOONHEAD +
+  'uniform sampler2D uSrc, uST; uniform vec2 uTs;\n' +
+  'void main(){\n' +
+  '  vec4 acc = texture2D(uSrc, v); float ws = 1.0;\n' +
+  '  vec2 g0 = gradDir(texture2D(uST, v)); vec2 t0 = vec2(-g0.y, g0.x);\n' +
+  '  for (int s = 0; s < 2; s++) {\n' +
+  '    vec2 p = v; vec2 t = s == 0 ? t0 : -t0;\n' +
+  '    for (int i = 1; i <= 8; i++) {\n' +
+  '      vec2 g = gradDir(texture2D(uST, p)); vec2 t2 = vec2(-g.y, g.x);\n' +
+  '      t = dot(t2, t) < 0.0 ? -t2 : t2;\n' +
+  '      p += t*uTs;\n' +
+  '      float x = float(i); float w = exp(-x*x/18.0);\n' +
+  '      acc += texture2D(uSrc, p)*w; ws += w; } }\n' +
+  '  gl_FragColor = acc/ws; }';
+
+// Cel shading + ink outlines + lane paint (+ compare split), full resolution, to screen.
+var FS_TOON = HEAD +
+  'uniform sampler2D uBase, uEdge, uRaw;\n' +
+  'uniform float p_levels, p_ink, p_edge, p_mono, uCompare, uSplit, uLineW;\n' +
+  'void main(){\n' +
+  '  if (uCompare > 0.5) {\n' +
+  '    if (abs(v.x - uSplit) < uLineW) { gl_FragColor = vec4(1.0); return; }\n' +
+  '    if (v.x < uSplit) { gl_FragColor = vec4(texture2D(uRaw, v).rgb, 1.0); return; }\n' +
+  '  }\n' +
+  '  vec3 c = texture2D(uBase, v).rgb; float L = lum(c);\n' +
+  '  vec3 ch = clamp(c/max(L, 0.02), 0.0, 2.0);\n' +
+  '  float f = L*p_levels;\n' +
+  '  float Lq = (floor(f) + smoothstep(0.3, 0.7, fract(f)))/p_levels;\n' +
+  '  vec3 col = Lq*mix(vec3(1.0), ch, 0.85*(1.0 - p_mono));\n' +
+  '  vec4 e = texture2D(uEdge, v);\n' +
+  '  float D = (e.r - 0.5)/3.0, R = e.g*0.5;\n' +
+  '  float ink = 1.0 - smoothstep(-0.025, -0.006, D);\n' +
+  '  col = mix(col, vec3(0.02, 0.02, 0.03), ink*p_ink);\n' +
+  '  float lane = smoothstep(0.03, 0.08, R);\n' +
+  '  col = mix(col, vec3(1.0, 0.85, 0.2), lane*p_edge);\n' +
+  '  gl_FragColor = vec4(clamp(col, 0.0, 1.0), 1.0); }';
+
 function compile(type, src) {
   var s = gl.createShader(type); gl.shaderSource(s, src); gl.compileShader(s);
   if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) throw new Error('Shader: ' + gl.getShaderInfoLog(s));
@@ -228,6 +334,8 @@ if (gl) {
   try {
     P.acc = program(FS_ACC); P.down1 = program(FS_DOWN1); P.down2 = program(FS_DOWN2);
     P.blur = program(FS_BLUR); P.fin = program(FS_FINAL);
+    P.copy = program(FS_COPY); P.st = program(FS_ST); P.bilat = program(FS_BILAT);
+    P.dog = program(FS_DOG); P.flow = program(FS_FLOW); P.toon = program(FS_TOON);
   } catch (e) { errEl.textContent = e.message; gl = null; }
 }
 if (gl) {
@@ -259,15 +367,19 @@ function freeTarget(r) { if (r) { gl.deleteTexture(r.t); gl.deleteFramebuffer(r.
 
 var frameTex = gl ? newTex(0, 0) : null;
 var B = null;         // buffers
-var W = 0, H = 0, SW = 0, SH = 0;
+var W = 0, H = 0, SW = 0, SH = 0, HW = 0, HH = 0;
+var BUFS = ['accA','accB','mean','meanT','dev','devT','enh','hA','hB','st','stT','e1','e2'];
 var resetAcc = true;
 var airA = -1, frameNo = 0, pix = null;
 
 function alloc(w, h) {
-  if (B) ['accA','accB','mean','meanT','dev','devT'].forEach(function (k) { freeTarget(B[k]); });
+  if (B) BUFS.forEach(function (k) { freeTarget(B[k]); });
   W = w; H = h; SW = Math.max(1, Math.ceil(w/8)); SH = Math.max(1, Math.ceil(h/8));
+  HW = Math.max(1, Math.ceil(w/2)); HH = Math.max(1, Math.ceil(h/2));
   B = { accA:newTarget(W,H), accB:newTarget(W,H), mean:newTarget(SW,SH), meanT:newTarget(SW,SH),
-        dev:newTarget(SW,SH), devT:newTarget(SW,SH) };
+        dev:newTarget(SW,SH), devT:newTarget(SW,SH), enh:newTarget(W,H),
+        hA:newTarget(HW,HH), hB:newTarget(HW,HH), st:newTarget(HW,HH), stT:newTarget(HW,HH),
+        e1:newTarget(HW,HH), e2:newTarget(HW,HH) };
   cv.width = W; cv.height = H;
   pix = new Uint8Array(SW*SH*4);
   resetAcc = true;
@@ -280,12 +392,48 @@ function target(r) {
 }
 function draw() { gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4); }
 
-function blur2(a, tmp) {        // H+V applied twice: a -> tmp -> a ...
+function blur2(a, tmp, passes) {        // H+V applied `passes` times (default 2): a -> tmp -> a ...
   gl.useProgram(P.blur.pr);
-  for (var pass = 0; pass < 2; pass++) {
-    target(tmp); bindTex(0, a.t, P.blur.u.uSrc); gl.uniform2f(P.blur.u.uDir, 1/SW, 0); draw();
-    target(a);   bindTex(0, tmp.t, P.blur.u.uSrc); gl.uniform2f(P.blur.u.uDir, 0, 1/SH); draw();
+  for (var pass = 0; pass < (passes || 2); pass++) {
+    target(tmp); bindTex(0, a.t, P.blur.u.uSrc); gl.uniform2f(P.blur.u.uDir, 1/a.w, 0); draw();
+    target(a);   bindTex(0, tmp.t, P.blur.u.uSrc); gl.uniform2f(P.blur.u.uDir, 0, 1/a.h); draw();
   }
+}
+
+function lineW() {
+  var r = cv.getBoundingClientRect();
+  var dispScale = Math.min((r.width || W) / W, (r.height || H) / H) || 1;
+  return Math.max(1, 1.5 / dispScale) / W;
+}
+
+function renderToon(p) {
+  var u;
+  // half-res copy of the dehazed image
+  gl.useProgram(P.copy.pr); target(B.hA); bindTex(0, B.enh.t, P.copy.u.uSrc); draw();
+  // structure tensor, smoothed
+  u = P.st.u; gl.useProgram(P.st.pr); target(B.st);
+  bindTex(0, B.hA.t, u.uSrc); gl.uniform2f(u.uTs, 1/HW, 1/HH); draw();
+  blur2(B.st, B.stT, 1);
+  // edge-preserving, flow-aligned smoothing (3 iterations)
+  u = P.bilat.u; gl.useProgram(P.bilat.pr);
+  gl.uniform2f(u.uTs, 1/HW, 1/HH); gl.uniform1f(u.uSr, 0.03 + 0.22*p.abst);
+  for (var i = 0; i < 3; i++) {
+    target(B.hB); bindTex(0, B.hA.t, u.uSrc); bindTex(1, B.st.t, u.uST); gl.uniform1f(u.uAlong, 0); draw();
+    target(B.hA); bindTex(0, B.hB.t, u.uSrc); bindTex(1, B.st.t, u.uST); gl.uniform1f(u.uAlong, 1); draw();
+  }
+  // outlines + lane ridges, then integrate them along the edge flow
+  u = P.dog.u; gl.useProgram(P.dog.pr); target(B.e1);
+  bindTex(0, B.hA.t, u.uSrc); bindTex(1, B.st.t, u.uST); gl.uniform2f(u.uTs, 1/HW, 1/HH); draw();
+  u = P.flow.u; gl.useProgram(P.flow.pr); target(B.e2);
+  bindTex(0, B.e1.t, u.uSrc); bindTex(1, B.st.t, u.uST); gl.uniform2f(u.uTs, 1/HW, 1/HH); draw();
+  // composite
+  u = P.toon.u; gl.useProgram(P.toon.pr); target(null);
+  bindTex(0, B.hA.t, u.uBase); bindTex(1, B.e2.t, u.uEdge); bindTex(2, frameTex, u.uRaw);
+  gl.uniform1f(u.p_levels, Math.max(2, Math.round(p.levels)));
+  gl.uniform1f(u.p_ink, p.ink); gl.uniform1f(u.p_edge, p.edge); gl.uniform1f(u.p_mono, p.mono);
+  gl.uniform1f(u.uCompare, state.compare ? 1 : 0); gl.uniform1f(u.uSplit, state.split);
+  gl.uniform1f(u.uLineW, lineW());
+  draw();
 }
 
 function estimateAirlight() {
@@ -356,9 +504,9 @@ function render() {
   frameNo++;
 
   // 5. final
-  var f = P.fin;
+  var f = P.fin, toon = p.toon > 0.5;
   gl.useProgram(f.pr);
-  target(null);
+  target(toon ? B.enh : null);
   bindTex(0, acc.t, f.u.uAcc);
   bindTex(1, frameTex, f.u.uRaw);
   bindTex(2, B.mean.t, f.u.uMean);
@@ -366,12 +514,12 @@ function render() {
   gl.uniform2f(f.u.uTs, 1/W, 1/H);
   gl.uniform1f(f.u.uA, airA);
   PARAMS.forEach(function (d) { if (f.u['p_' + d.k]) gl.uniform1f(f.u['p_' + d.k], p[d.k]); });
-  gl.uniform1f(f.u.uCompare, state.compare ? 1 : 0);
+  if (toon) gl.uniform1f(f.u.p_edge, 0);   // lanes are painted by the cartoon stage instead
+  gl.uniform1f(f.u.uCompare, state.compare && !toon ? 1 : 0);
   gl.uniform1f(f.u.uSplit, state.split);
-  var cssW = cv.getBoundingClientRect().width || W;
-  var dispScale = Math.min(cssW / W, (cv.getBoundingClientRect().height || H) / H) || 1;
-  gl.uniform1f(f.u.uLineW, Math.max(1, 1.5 / dispScale) / W);
+  gl.uniform1f(f.u.uLineW, lineW());
   draw();
+  if (toon) renderToon(p);
   return true;
 }
 

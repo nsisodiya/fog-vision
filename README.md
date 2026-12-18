@@ -9,7 +9,7 @@ A 100% front-end web app that uses the phone's rear camera and a real-time WebGL
 ## Usage
 
 1. Open the page over HTTPS on your phone and tap **Start camera**. iOS needs this tap before it allows the camera. You can also pick **test with a photo** to run the same pipeline on an image.
-2. Choose a preset: **Light fog**, **Dense fog** (default), **Lane assist**, **Night boost** or **Off**.
+2. Choose a preset: **Light fog**, **Dense fog** (default), **Lane assist**, **Night boost**, **Cartoon** or **Off**.
 3. **Compare** shows the raw frame to the left of a split line. Drag the line to move it.
 4. **Tune** opens sliders for every parameter. Settings are saved in `localStorage`.
 5. **Fullscreen** also tries to lock the screen to landscape. Tap the picture to hide or show the controls.
@@ -42,6 +42,19 @@ Each camera frame is uploaded with `UNPACK_FLIP_Y_WEBGL = true`.
    - Lane highlight: Sobel on luminance at 1.5-texel offsets, scaled by `g`. `e = smoothstep(0.16, 0.45, mag)·lit` blends toward amber `(1, 0.82, 0.15)` by `edge`.
    - Compare mode draws the raw frame left of the split, with a thin white line at the split.
 
+## Cartoon mode (image abstraction)
+
+When `toon = 1`, the dehazed image from step 5 is rendered to an offscreen buffer instead of the screen, then:
+
+1. **Half-resolution copy** for speed.
+2. **Structure tensor.** Sobel gradients are stored as `E, F, G` (unit direction × √magnitude so they survive 8-bit storage), then Gaussian-blurred. Its major eigenvector gives the local edge direction, and its minor eigenvector the edge-tangent flow.
+3. **Flow-aligned bilateral filter**, 3 iterations of a 1-D pass across the edge and then along it. The range sigma is `0.03 + 0.22·abst`. Noise and texture are flattened away while real edges stay sharp, and edges are smoothed *along* their own direction, which straightens them.
+4. **Outlines and lanes.** A difference of Gaussians across the edge (σ 1 vs 1.6) finds outlines. A two-width bright-ridge test (`min(L − L(+w·n), L − L(−w·n))` at w = 2.5 and 6 texels) finds thin bright stripes such as lane paint.
+5. **Flow line integral** (8 steps each way along the tangent field, σ = 3). Broken edge fragments join into long, continuous strokes.
+6. **Cel shading.** Luminance is quantised to `levels` soft-edged bands and colour comes back from chroma (×0.85 saturation). Outlines are inked dark (`ink`) and lane ridges are painted amber (`edge`). Compare mode works the same way.
+
+The result: roads become flat and smooth, lane markings become clean continuous lines, and vehicles become flat shaded shapes with bold outlines. It isn't object detection, so a car is a simplified blob/box shape, not a recognised object.
+
 ## Presets
 
 | Preset | ω | cgain | flat | expo | gam | nr | dn | edge | mono |
@@ -50,7 +63,10 @@ Each camera frame is uploaded with `UNPACK_FLIP_Y_WEBGL = true`.
 | Dense fog (default) | .88 | 5 | .55 | 1.25 | .85 | .40 | .55 | 0 | 0 |
 | Lane assist | .88 | 6 | .60 | 1.20 | .85 | .45 | .65 | .85 | 1 |
 | Night boost | .30 | 3 | .70 | 1.80 | .70 | .50 | .70 | 0 | 0 |
+| Cartoon | .88 | 4 | .60 | 1.20 | .85 | .60 | .60 | .75 | 0 |
 | Off | 0 | 1 | 0 | 1 | 1 | 0 | 0 | 0 | 0 |
+
+Cartoon also sets `toon 1, levels 5, ink .9, abst .55`. The other presets have `toon 0`.
 
 ## Privacy
 
