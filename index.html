@@ -1,0 +1,546 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no">
+<meta name="theme-color" content="#000000">
+<meta name="description" content="Fog Vision: real-time on-device fog and low-light enhancement for your phone camera. Nothing is uploaded.">
+<title>Fog Vision</title>
+<style>
+  :root { --amber:#ffb300; --amber-d:#a86f00; --bg:#000; --panel:rgba(18,18,20,.88); --txt:#eee; --mut:#999; }
+  * { box-sizing:border-box; -webkit-tap-highlight-color:transparent; }
+  html,body { margin:0; height:100%; background:var(--bg); color:var(--txt); overflow:hidden;
+    font:14px/1.35 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif; touch-action:none; }
+  #cv { position:fixed; inset:0; width:100%; height:100%; object-fit:contain; display:block; background:#000; }
+  #vid { position:absolute; width:1px; height:1px; opacity:0; pointer-events:none; }
+  button { font:inherit; color:var(--txt); background:#222; border:1px solid #333; border-radius:8px;
+    padding:7px 11px; cursor:pointer; white-space:nowrap; }
+  button.on { background:var(--amber); color:#000; border-color:var(--amber); font-weight:600; }
+  button:active { filter:brightness(1.3); }
+  #bar { position:fixed; left:0; right:0; top:0; display:flex; gap:6px; align-items:center; overflow-x:auto;
+    padding:calc(env(safe-area-inset-top) + 8px) calc(env(safe-area-inset-right) + 8px) 8px calc(env(safe-area-inset-left) + 8px);
+    background:linear-gradient(#000c,#0000); transition:opacity .25s; scrollbar-width:none; }
+  #bar::-webkit-scrollbar { display:none; }
+  #bar .sep { width:1px; height:24px; background:#444; flex:none; }
+  #fps { margin-left:auto; color:var(--amber); font-variant-numeric:tabular-nums; padding:0 6px; flex:none; }
+  .hidden { opacity:0 !important; pointer-events:none !important; }
+  #tune { position:fixed; right:calc(env(safe-area-inset-right) + 8px); top:calc(env(safe-area-inset-top) + 56px);
+    width:min(320px,calc(100vw - 16px)); max-height:calc(100% - env(safe-area-inset-top) - env(safe-area-inset-bottom) - 72px);
+    overflow-y:auto; background:var(--panel); border:1px solid #333; border-radius:12px; padding:10px 12px; display:none; }
+  #tune.open { display:block; }
+  #tune label { display:grid; grid-template-columns:1fr auto; gap:2px 8px; margin:6px 0 10px; font-size:13px; }
+  #tune label span.v { color:var(--amber); font-variant-numeric:tabular-nums; }
+  #tune input[type=range] { grid-column:1/3; width:100%; accent-color:var(--amber); }
+  #start { position:fixed; inset:0; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:14px;
+    padding:calc(env(safe-area-inset-top) + 20px) calc(env(safe-area-inset-right) + 20px) calc(env(safe-area-inset-bottom) + 20px) calc(env(safe-area-inset-left) + 20px);
+    background:radial-gradient(ellipse at 50% 40%,#2a2210 0%,#000 70%); text-align:center; }
+  #start h1 { margin:0; font-size:32px; letter-spacing:.5px; color:var(--amber); }
+  #start p { margin:0; max-width:420px; color:#ccc; }
+  #start .big { font-size:18px; padding:14px 26px; border-radius:12px; background:var(--amber); color:#000; border:0; font-weight:700; }
+  #start .link { background:none; border:0; color:var(--amber); text-decoration:underline; }
+  #start .safety { border:1px solid var(--amber-d); background:#1a1406; color:#ffd27a; border-radius:10px; padding:10px 14px; max-width:420px; }
+  #start small { color:var(--mut); max-width:420px; }
+  #err { color:#ff7a6a; max-width:420px; }
+</style>
+</head>
+<body>
+<canvas id="cv"></canvas>
+<video id="vid" playsinline muted autoplay></video>
+<input id="file" type="file" accept="image/*" hidden>
+
+<div id="bar" class="hidden">
+  <button data-preset="light">Light fog</button>
+  <button data-preset="dense">Dense fog</button>
+  <button data-preset="lane">Lane assist</button>
+  <button data-preset="night">Night boost</button>
+  <button data-preset="off">Off</button>
+  <span class="sep"></span>
+  <button id="bCompare">Compare</button>
+  <button id="bTune">Tune</button>
+  <button id="bFull">Fullscreen</button>
+  <button id="bPhoto" title="Test with a photo">Photo</button>
+  <span id="fps">-- fps</span>
+</div>
+
+<div id="tune"></div>
+
+<div id="start">
+  <h1>Fog Vision</h1>
+  <p>Real-time fog and low-light enhancement on your phone's rear camera. Everything runs on your device. Nothing is uploaded.</p>
+  <div class="safety"><b>Safety:</b> For a passenger or a dashboard-mounted phone. The driver should not hold or watch the screen.</div>
+  <button class="big" id="bStart">Start camera</button>
+  <button class="link" id="bTest">or test with a photo</button>
+  <div id="err"></div>
+  <small>This only enhances what the camera can already see. It does not replace fog lights, low speed or a safe following distance.</small>
+</div>
+
+<script>
+(function () {
+'use strict';
+
+// ---------- Presets & settings ----------
+var PARAMS = [
+  { k:'omega', name:'Haze removal (omega)', min:0, max:1, step:0.01 },
+  { k:'cgain', name:'Max contrast gain', min:1, max:10, step:0.1 },
+  { k:'flat',  name:'Flatten brightness', min:0, max:1, step:0.01 },
+  { k:'expo',  name:'Exposure', min:0.5, max:3, step:0.01 },
+  { k:'gam',   name:'Gamma', min:0.4, max:1.6, step:0.01 },
+  { k:'nr',    name:'Temporal denoise', min:0, max:0.95, step:0.01 },
+  { k:'dn',    name:'Spatial denoise', min:0, max:1, step:0.01 },
+  { k:'edge',  name:'Lane / edge highlight', min:0, max:1, step:0.01 },
+  { k:'mono',  name:'Monochrome', min:0, max:1, step:0.01 }
+];
+var PRESETS = {
+  light: { omega:.60, cgain:2.5, flat:.30, expo:1.10, gam:.95, nr:.30, dn:.30, edge:0,   mono:0 },
+  dense: { omega:.88, cgain:5,   flat:.55, expo:1.25, gam:.85, nr:.40, dn:.55, edge:0,   mono:0 },
+  lane:  { omega:.88, cgain:6,   flat:.60, expo:1.20, gam:.85, nr:.45, dn:.65, edge:.85, mono:1 },
+  night: { omega:.30, cgain:3,   flat:.70, expo:1.80, gam:.70, nr:.50, dn:.70, edge:0,   mono:0 },
+  off:   { omega:0,   cgain:1,   flat:0,   expo:1,    gam:1,   nr:0,   dn:0,   edge:0,   mono:0 }
+};
+var STORE = 'fogvision.v1';
+var state = { preset:'dense', p:Object.assign({}, PRESETS.dense), compare:false, split:0.5 };
+try {
+  var saved = JSON.parse(localStorage.getItem(STORE) || 'null');
+  if (saved && saved.p) {
+    state.preset = saved.preset || 'custom';
+    PARAMS.forEach(function (d) { if (typeof saved.p[d.k] === 'number') state.p[d.k] = saved.p[d.k]; });
+    if (typeof saved.split === 'number') state.split = saved.split;
+  }
+} catch (e) {}
+function save() {
+  try { localStorage.setItem(STORE, JSON.stringify({ preset:state.preset, p:state.p, split:state.split })); } catch (e) {}
+}
+
+// ---------- DOM ----------
+var $ = function (id) { return document.getElementById(id); };
+var cv = $('cv'), vid = $('vid'), bar = $('bar'), tune = $('tune'), startEl = $('start'), errEl = $('err');
+var fileIn = $('file'), fpsEl = $('fps');
+var uiVisible = true;
+
+// ---------- WebGL setup ----------
+var gl = cv.getContext('webgl', { alpha:false, antialias:false, depth:false, stencil:false,
+  preserveDrawingBuffer:false, powerPreference:'high-performance' }) ||
+  cv.getContext('experimental-webgl');
+if (!gl) { errEl.textContent = 'WebGL is not available on this device/browser.'; }
+
+var VS = 'attribute vec2 p; varying vec2 v; void main(){ v = p*0.5+0.5; gl_Position = vec4(p,0.0,1.0); }';
+var HEAD = '#ifdef GL_FRAGMENT_PRECISION_HIGH\nprecision highp float;\n#else\nprecision mediump float;\n#endif\nvarying vec2 v;\n' +
+  'float lum(vec3 c){ return dot(c, vec3(0.299,0.587,0.114)); }\n';
+
+var FS_ACC = HEAD +
+  'uniform sampler2D uFrame, uPrev; uniform float uK;\n' +
+  'void main(){ vec3 f = texture2D(uFrame, v).rgb; vec3 a = texture2D(uPrev, v).rgb;\n' +
+  '  gl_FragColor = vec4(mix(a, f, uK), 1.0); }';
+
+// 16 bilinear taps at +-1,+-3 source texels -> averages an 8x8 block
+var FS_DOWN1 = HEAD +
+  'uniform sampler2D uSrc; uniform vec2 uTs;\n' +
+  'void main(){ float d = 0.0, l = 0.0;\n' +
+  '  for (int j = 0; j < 4; j++) for (int i = 0; i < 4; i++) {\n' +
+  '    vec2 o = (vec2(float(i), float(j)) - 1.5) * 2.0;\n' +
+  '    vec3 c = texture2D(uSrc, v + o*uTs).rgb;\n' +
+  '    d += min(c.r, min(c.g, c.b)); l += lum(c); }\n' +
+  '  gl_FragColor = vec4(d/16.0, l/16.0, 0.0, 1.0); }';
+
+var FS_DOWN2 = HEAD +
+  'uniform sampler2D uSrc, uMean; uniform vec2 uTs;\n' +
+  'void main(){ float s = 0.0;\n' +
+  '  for (int j = 0; j < 4; j++) for (int i = 0; i < 4; i++) {\n' +
+  '    vec2 uv = v + (vec2(float(i), float(j)) - 1.5) * 2.0 * uTs;\n' +
+  '    s += abs(lum(texture2D(uSrc, uv).rgb) - texture2D(uMean, uv).g); }\n' +
+  '  gl_FragColor = vec4(clamp(s/16.0*4.0, 0.0, 1.0), 0.0, 0.0, 1.0); }';
+
+var FS_BLUR = HEAD +
+  'uniform sampler2D uSrc; uniform vec2 uDir;\n' +
+  'void main(){\n' +
+  '  vec4 c = texture2D(uSrc, v) * 0.2270270;\n' +
+  '  c += texture2D(uSrc, v + uDir*1.3846) * 0.3162162; c += texture2D(uSrc, v - uDir*1.3846) * 0.3162162;\n' +
+  '  c += texture2D(uSrc, v + uDir*3.2308) * 0.0702703; c += texture2D(uSrc, v - uDir*3.2308) * 0.0702703;\n' +
+  '  gl_FragColor = c; }';
+
+var FS_FINAL = HEAD +
+  'uniform sampler2D uAcc, uRaw, uMean, uDev; uniform vec2 uTs; uniform float uA;\n' +
+  'uniform float p_omega, p_cgain, p_flat, p_expo, p_gam, p_dn, p_edge, p_mono;\n' +
+  'uniform float uCompare, uSplit, uLineW;\n' +
+  'float L(vec2 o){ return lum(texture2D(uAcc, v + o*uTs).rgb); }\n' +
+  'void main(){\n' +
+  '  if (uCompare > 0.5) {\n' +
+  '    if (abs(v.x - uSplit) < uLineW) { gl_FragColor = vec4(1.0); return; }\n' +
+  '    if (v.x < uSplit) { gl_FragColor = vec4(texture2D(uRaw, v).rgb, 1.0); return; }\n' +
+  '  }\n' +
+  '  vec3 c = texture2D(uAcc, v).rgb;\n' +
+  '  vec3 I = c;\n' +
+  '  if (p_dn > 0.001) {\n' +
+  '    vec3 n = texture2D(uAcc, v + vec2( 2.0, 0.0)*uTs).rgb + texture2D(uAcc, v + vec2(-2.0, 0.0)*uTs).rgb\n' +
+  '           + texture2D(uAcc, v + vec2( 0.0, 2.0)*uTs).rgb + texture2D(uAcc, v + vec2( 0.0,-2.0)*uTs).rgb\n' +
+  '           + texture2D(uAcc, v + vec2( 1.0, 1.0)*uTs).rgb + texture2D(uAcc, v + vec2(-1.0, 1.0)*uTs).rgb\n' +
+  '           + texture2D(uAcc, v + vec2( 1.0,-1.0)*uTs).rgb + texture2D(uAcc, v + vec2(-1.0,-1.0)*uTs).rgb;\n' +
+  '    I = mix(c, n/8.0, p_dn*0.7);\n' +
+  '  }\n' +
+  '  float Y = lum(I);\n' +
+  '  vec3 chroma = clamp(I / max(Y, 0.02), 0.0, 2.0);\n' +
+  '  vec4 m = texture2D(uMean, v);\n' +
+  '  float dark = m.r, mean = m.g;\n' +
+  '  float dev = texture2D(uDev, v).r / 4.0;\n' +
+  '  float t = clamp(1.0 - p_omega*dark/uA, 0.12, 1.0);\n' +
+  '  float J = (Y - uA)/t + uA;\n' +
+  '  float mJ = (mean - uA)/t + uA;\n' +
+  '  float dJ = dev/t;\n' +
+  '  float lit = smoothstep(0.025, 0.12, mean);\n' +
+  '  float g = mix(1.0, clamp(0.075/(dJ + 0.004), 1.0, p_cgain), lit);\n' +
+  '  float mOut = mix(mJ, 0.42, p_flat*lit);\n' +
+  '  float Yo = mOut + (J - mJ)*g;\n' +
+  '  vec3 K = Yo * mix(vec3(1.0), chroma, 0.45*(1.0 - p_mono));\n' +
+  '  K = pow(clamp(K*p_expo, 0.0, 1.0), vec3(p_gam));\n' +
+  '  if (p_edge > 0.001) {\n' +
+  '    float s = 1.5;\n' +
+  '    float tl = L(vec2(-s, s)), tc = L(vec2(0.0, s)), tr = L(vec2(s, s));\n' +
+  '    float ml = L(vec2(-s, 0.0)),                       mr = L(vec2(s, 0.0));\n' +
+  '    float bl = L(vec2(-s,-s)), bc = L(vec2(0.0,-s)), br = L(vec2(s,-s));\n' +
+  '    float gx = (tr + 2.0*mr + br) - (tl + 2.0*ml + bl);\n' +
+  '    float gy = (tl + 2.0*tc + tr) - (bl + 2.0*bc + br);\n' +
+  '    float mag = length(vec2(gx, gy)) * g;\n' +
+  '    float e = smoothstep(0.16, 0.45, mag) * lit;\n' +
+  '    K = mix(K, vec3(1.0, 0.82, 0.15), e*p_edge);\n' +
+  '  }\n' +
+  '  gl_FragColor = vec4(K, 1.0);\n' +
+  '}';
+
+function compile(type, src) {
+  var s = gl.createShader(type); gl.shaderSource(s, src); gl.compileShader(s);
+  if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) throw new Error('Shader: ' + gl.getShaderInfoLog(s));
+  return s;
+}
+function program(fs) {
+  var pr = gl.createProgram();
+  gl.attachShader(pr, compile(gl.VERTEX_SHADER, VS));
+  gl.attachShader(pr, compile(gl.FRAGMENT_SHADER, fs));
+  gl.bindAttribLocation(pr, 0, 'p');
+  gl.linkProgram(pr);
+  if (!gl.getProgramParameter(pr, gl.LINK_STATUS)) throw new Error('Link: ' + gl.getProgramInfoLog(pr));
+  var u = {}, n = gl.getProgramParameter(pr, gl.ACTIVE_UNIFORMS);
+  for (var i = 0; i < n; i++) { var a = gl.getActiveUniform(pr, i); u[a.name] = gl.getUniformLocation(pr, a.name); }
+  return { pr:pr, u:u };
+}
+
+var P = {};
+if (gl) {
+  try {
+    P.acc = program(FS_ACC); P.down1 = program(FS_DOWN1); P.down2 = program(FS_DOWN2);
+    P.blur = program(FS_BLUR); P.fin = program(FS_FINAL);
+  } catch (e) { errEl.textContent = e.message; gl = null; }
+}
+if (gl) {
+  var quad = gl.createBuffer();
+  gl.bindBuffer(gl.ARRAY_BUFFER, quad);
+  gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1,-1, 1,-1, -1,1, 1,1]), gl.STATIC_DRAW);
+  gl.enableVertexAttribArray(0);
+  gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
+  gl.disable(gl.DEPTH_TEST); gl.disable(gl.BLEND);
+}
+
+function newTex(w, h) {
+  var t = gl.createTexture();
+  gl.bindTexture(gl.TEXTURE_2D, t);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+  if (w) gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, w, h, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
+  return t;
+}
+function newTarget(w, h) {
+  var t = newTex(w, h), f = gl.createFramebuffer();
+  gl.bindFramebuffer(gl.FRAMEBUFFER, f);
+  gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, t, 0);
+  return { t:t, f:f, w:w, h:h };
+}
+function freeTarget(r) { if (r) { gl.deleteTexture(r.t); gl.deleteFramebuffer(r.f); } }
+
+var frameTex = gl ? newTex(0, 0) : null;
+var B = null;         // buffers
+var W = 0, H = 0, SW = 0, SH = 0;
+var resetAcc = true;
+var airA = -1, frameNo = 0, pix = null;
+
+function alloc(w, h) {
+  if (B) ['accA','accB','mean','meanT','dev','devT'].forEach(function (k) { freeTarget(B[k]); });
+  W = w; H = h; SW = Math.max(1, Math.ceil(w/8)); SH = Math.max(1, Math.ceil(h/8));
+  B = { accA:newTarget(W,H), accB:newTarget(W,H), mean:newTarget(SW,SH), meanT:newTarget(SW,SH),
+        dev:newTarget(SW,SH), devT:newTarget(SW,SH) };
+  cv.width = W; cv.height = H;
+  pix = new Uint8Array(SW*SH*4);
+  resetAcc = true;
+}
+
+function bindTex(unit, tex, loc) { gl.activeTexture(gl.TEXTURE0 + unit); gl.bindTexture(gl.TEXTURE_2D, tex); gl.uniform1i(loc, unit); }
+function target(r) {
+  if (r) { gl.bindFramebuffer(gl.FRAMEBUFFER, r.f); gl.viewport(0, 0, r.w, r.h); }
+  else { gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.viewport(0, 0, W, H); }
+}
+function draw() { gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4); }
+
+function blur2(a, tmp) {        // H+V applied twice: a -> tmp -> a ...
+  gl.useProgram(P.blur.pr);
+  for (var pass = 0; pass < 2; pass++) {
+    target(tmp); bindTex(0, a.t, P.blur.u.uSrc); gl.uniform2f(P.blur.u.uDir, 1/SW, 0); draw();
+    target(a);   bindTex(0, tmp.t, P.blur.u.uSrc); gl.uniform2f(P.blur.u.uDir, 0, 1/SH); draw();
+  }
+}
+
+function estimateAirlight() {
+  target(B.mean);
+  gl.readPixels(0, 0, SW, SH, gl.RGBA, gl.UNSIGNED_BYTE, pix);
+  var hist = new Uint32Array(256), n = SW*SH;
+  for (var i = 0; i < n; i++) hist[pix[i*4+1]]++;
+  var want = n * 0.995, acc = 0, v = 255;
+  for (var k = 0; k < 256; k++) { acc += hist[k]; if (acc >= want) { v = k; break; } }
+  var est = Math.max(0.25, v/255);
+  airA = airA < 0 ? est : 0.8*airA + 0.2*est;
+}
+
+// ---------- Source handling ----------
+var source = null;   // HTMLVideoElement or HTMLImageElement
+function srcSize() {
+  if (!source) return null;
+  var w = source.videoWidth || source.naturalWidth, h = source.videoHeight || source.naturalHeight;
+  if (!w || !h) return null;
+  var s = Math.min(1, 1280/Math.max(w, h));
+  return [Math.max(8, Math.round(w*s)), Math.max(8, Math.round(h*s))];
+}
+
+function render() {
+  var sz = srcSize();
+  if (!sz) return false;
+  if (source === vid && vid.readyState < 2) return false;
+  if (!B || sz[0] !== W || sz[1] !== H) alloc(sz[0], sz[1]);
+
+  // upload frame
+  gl.activeTexture(gl.TEXTURE0);
+  gl.bindTexture(gl.TEXTURE_2D, frameTex);
+  gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, true);
+  gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, source);
+  gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
+
+  var p = state.p;
+  // 1. temporal denoise (ping-pong)
+  gl.useProgram(P.acc.pr);
+  target(B.accB);
+  bindTex(0, frameTex, P.acc.u.uFrame);
+  bindTex(1, B.accA.t, P.acc.u.uPrev);
+  gl.uniform1f(P.acc.u.uK, resetAcc ? 1 : 1 - p.nr);
+  draw();
+  var t = B.accA; B.accA = B.accB; B.accB = t;
+  resetAcc = false;
+  var acc = B.accA;
+
+  // 2. local dark channel + mean luminance at 1/8, blurred
+  gl.useProgram(P.down1.pr);
+  target(B.mean);
+  bindTex(0, acc.t, P.down1.u.uSrc);
+  gl.uniform2f(P.down1.u.uTs, 1/W, 1/H);
+  draw();
+  blur2(B.mean, B.meanT);
+
+  // 3. local mean absolute deviation at 1/8, blurred
+  gl.useProgram(P.down2.pr);
+  target(B.dev);
+  bindTex(0, acc.t, P.down2.u.uSrc);
+  bindTex(1, B.mean.t, P.down2.u.uMean);
+  gl.uniform2f(P.down2.u.uTs, 1/W, 1/H);
+  draw();
+  blur2(B.dev, B.devT);
+
+  // 4. airlight
+  if (airA < 0 || frameNo % 6 === 0) estimateAirlight();
+  frameNo++;
+
+  // 5. final
+  var f = P.fin;
+  gl.useProgram(f.pr);
+  target(null);
+  bindTex(0, acc.t, f.u.uAcc);
+  bindTex(1, frameTex, f.u.uRaw);
+  bindTex(2, B.mean.t, f.u.uMean);
+  bindTex(3, B.dev.t, f.u.uDev);
+  gl.uniform2f(f.u.uTs, 1/W, 1/H);
+  gl.uniform1f(f.u.uA, airA);
+  PARAMS.forEach(function (d) { if (f.u['p_' + d.k]) gl.uniform1f(f.u['p_' + d.k], p[d.k]); });
+  gl.uniform1f(f.u.uCompare, state.compare ? 1 : 0);
+  gl.uniform1f(f.u.uSplit, state.split);
+  var cssW = cv.getBoundingClientRect().width || W;
+  var dispScale = Math.min(cssW / W, (cv.getBoundingClientRect().height || H) / H) || 1;
+  gl.uniform1f(f.u.uLineW, Math.max(1, 1.5 / dispScale) / W);
+  draw();
+  return true;
+}
+
+// ---------- Loop / FPS ----------
+var running = false, fpsCount = 0, fpsT = performance.now();
+function loop() {
+  requestAnimationFrame(loop);
+  if (!gl || !source) return;
+  var ok = false;
+  try { ok = render(); } catch (e) { console.error(e); }
+  if (ok) fpsCount++;
+  var now = performance.now();
+  if (now - fpsT >= 1000) { fpsEl.textContent = Math.round(fpsCount*1000/(now - fpsT)) + ' fps'; fpsCount = 0; fpsT = now; }
+}
+function ensureLoop() { if (!running) { running = true; requestAnimationFrame(loop); } }
+
+function enterApp() {
+  startEl.style.display = 'none';
+  showUI(true);
+  ensureLoop();
+  wake();
+}
+
+// ---------- Camera ----------
+var stream = null;
+$('bStart').addEventListener('click', function () {
+  errEl.textContent = '';
+  if (!gl) { errEl.textContent = 'WebGL is not available on this device/browser.'; return; }
+  if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+    errEl.textContent = 'Camera API not available. Open this page over HTTPS in Safari or Chrome.'; return;
+  }
+  navigator.mediaDevices.getUserMedia({
+    video: { facingMode:{ ideal:'environment' }, width:{ ideal:1920 }, height:{ ideal:1080 }, frameRate:{ ideal:30 } },
+    audio: false
+  }).then(function (s) {
+    if (stream) stream.getTracks().forEach(function (t) { t.stop(); });
+    stream = s;
+    vid.srcObject = s;
+    var pl = vid.play(); if (pl && pl.catch) pl.catch(function () {});
+    source = vid; resetAcc = true; airA = -1;
+    enterApp();
+  }).catch(function (e) {
+    errEl.textContent = 'Could not start the camera: ' + (e && (e.message || e.name) || e);
+  });
+});
+
+// ---------- Photo test ----------
+function pickPhoto() { fileIn.value = ''; fileIn.click(); }
+$('bTest').addEventListener('click', pickPhoto);
+$('bPhoto').addEventListener('click', pickPhoto);
+fileIn.addEventListener('change', function () {
+  var f = fileIn.files && fileIn.files[0];
+  if (!f) return;
+  if (!gl) { errEl.textContent = 'WebGL is not available on this device/browser.'; return; }
+  var img = new Image();
+  img.onload = function () {
+    if (stream) { stream.getTracks().forEach(function (t) { t.stop(); }); stream = null; vid.srcObject = null; }
+    source = img; resetAcc = true; airA = -1;
+    enterApp();
+  };
+  img.onerror = function () { errEl.textContent = 'Could not read that image.'; };
+  img.src = URL.createObjectURL(f);
+});
+
+// ---------- UI ----------
+function refreshButtons() {
+  Array.prototype.forEach.call(document.querySelectorAll('[data-preset]'), function (b) {
+    b.classList.toggle('on', b.getAttribute('data-preset') === state.preset);
+  });
+  $('bCompare').classList.toggle('on', state.compare);
+  $('bTune').classList.toggle('on', tune.classList.contains('open'));
+}
+Array.prototype.forEach.call(document.querySelectorAll('[data-preset]'), function (b) {
+  b.addEventListener('click', function () {
+    var k = b.getAttribute('data-preset');
+    state.preset = k; state.p = Object.assign({}, PRESETS[k]);
+    syncSliders(); refreshButtons(); save();
+  });
+});
+$('bCompare').addEventListener('click', function () { state.compare = !state.compare; refreshButtons(); });
+$('bTune').addEventListener('click', function () { tune.classList.toggle('open'); refreshButtons(); });
+$('bFull').addEventListener('click', function () {
+  var d = document, el = d.documentElement;
+  var isFs = d.fullscreenElement || d.webkitFullscreenElement;
+  if (isFs) { (d.exitFullscreen || d.webkitExitFullscreen).call(d); return; }
+  var req = el.requestFullscreen || el.webkitRequestFullscreen;
+  var done = function () {
+    try { if (screen.orientation && screen.orientation.lock) screen.orientation.lock('landscape').catch(function () {}); } catch (e) {}
+  };
+  if (req) { try { var r = req.call(el); if (r && r.then) r.then(done, function () {}); else done(); } catch (e) {} }
+  else done();
+});
+
+// Tune panel
+var sliders = {};
+PARAMS.forEach(function (d) {
+  var lab = document.createElement('label');
+  var name = document.createElement('span'); name.textContent = d.name;
+  var val = document.createElement('span'); val.className = 'v';
+  var inp = document.createElement('input');
+  inp.type = 'range'; inp.min = d.min; inp.max = d.max; inp.step = d.step;
+  inp.addEventListener('input', function () {
+    state.p[d.k] = parseFloat(inp.value); val.textContent = (+inp.value).toFixed(2);
+    state.preset = 'custom'; refreshButtons(); save();
+  });
+  lab.appendChild(name); lab.appendChild(val); lab.appendChild(inp);
+  tune.appendChild(lab);
+  sliders[d.k] = { inp:inp, val:val };
+});
+function syncSliders() {
+  PARAMS.forEach(function (d) { var s = sliders[d.k]; s.inp.value = state.p[d.k]; s.val.textContent = (+state.p[d.k]).toFixed(2); });
+}
+syncSliders(); refreshButtons();
+
+function showUI(on) {
+  uiVisible = on;
+  bar.classList.toggle('hidden', !on);
+  tune.classList.toggle('hidden', !on);
+}
+
+// Tap the picture: toggle UI. In compare mode, drag to move the split.
+var ptr = null;
+function splitFromEvent(e) {
+  var r = cv.getBoundingClientRect();
+  if (!W) return state.split;
+  var s = Math.min(r.width / W, r.height / H), dw = W*s, x0 = r.left + (r.width - dw)/2;
+  return Math.min(1, Math.max(0, (e.clientX - x0) / dw));
+}
+cv.addEventListener('pointerdown', function (e) {
+  ptr = { x:e.clientX, y:e.clientY, id:e.pointerId, drag:false };
+  if (state.compare) {
+    var r = cv.getBoundingClientRect(), s = Math.min(r.width / W, r.height / H), dw = W*s, x0 = r.left + (r.width - dw)/2;
+    if (Math.abs(e.clientX - (x0 + state.split*dw)) < 44) { ptr.drag = true; try { cv.setPointerCapture(e.pointerId); } catch (_) {} }
+  }
+});
+cv.addEventListener('pointermove', function (e) {
+  if (!ptr || ptr.id !== e.pointerId) return;
+  if (ptr.drag) { state.split = splitFromEvent(e); }
+});
+cv.addEventListener('pointerup', function (e) {
+  if (!ptr || ptr.id !== e.pointerId) return;
+  var moved = Math.hypot(e.clientX - ptr.x, e.clientY - ptr.y);
+  if (ptr.drag) save();
+  else if (moved < 10) showUI(!uiVisible);
+  ptr = null;
+});
+cv.addEventListener('pointercancel', function () { ptr = null; });
+
+// ---------- Wake lock ----------
+var wakeLock = null;
+function wake() {
+  try {
+    if (!('wakeLock' in navigator) || document.visibilityState !== 'visible') return;
+    if (wakeLock && !wakeLock.released) return;
+    navigator.wakeLock.request('screen').then(function (l) { wakeLock = l; }).catch(function () {});
+  } catch (e) {}
+}
+document.addEventListener('visibilitychange', function () {
+  if (document.visibilityState === 'visible' && source) {
+    wake();
+    if (source === vid) { var pl = vid.play(); if (pl && pl.catch) pl.catch(function () {}); }
+  }
+});
+
+// Context loss: simplest robust recovery is a reload
+cv.addEventListener('webglcontextlost', function (e) { e.preventDefault(); setTimeout(function () { location.reload(); }, 500); });
+
+window.__fog = { state:state, get A() { return airA; }, get size() { return [W, H]; } };
+})();
+</script>
+</body>
+</html>
