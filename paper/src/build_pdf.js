@@ -107,7 +107,13 @@ for (const l of ['light', 'medium', 'dense']) {
   val[`${l}:amp:fvd`] = (R[l]['FV Dense'].noise_road / R[l]['Input (temporal)'].noise_road).toFixed(1);
   val[`${l}:amp:fvlane`] = (R[l]['FV Lane'].noise_road / R[l]['Input (temporal)'].noise_road).toFixed(1);
 }
-html = html.replace(/\{\{fig:([a-z_]+)\}\}/g, (_, f) => 'file://' + path.join(B, 'fig', f + '.png'));
+// Figures are embedded as high-quality JPEG (much smaller PDFs than 220-dpi PNG).
+fs.mkdirSync(path.join(B, 'figjpg'), { recursive: true });
+html = html.replace(/\{\{fig:([a-z_]+)\}\}/g, (_, f) => {
+  const src = path.join(B, 'fig', f + '.png'), dst = path.join(B, 'figjpg', f + '.jpg');
+  execSync(`python3 -c "from PIL import Image; Image.open('${src}').convert('RGB').save('${dst}', quality=90, optimize=True, subsampling=0)"`);
+  return 'file://' + dst;
+});
 html = html.replace(/\{\{([a-zA-Z]+:[a-zA-Z0-9:_]+|commit|date)\}\}/g, (s, k) => {
   if (!(k in val)) throw new Error('unknown placeholder ' + k);
   return val[k];
