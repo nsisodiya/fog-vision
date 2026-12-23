@@ -1,10 +1,10 @@
-// Phone-sized screenshots of the real app UI for the paper. Usage: node ui_shots.js <repoRoot> <sceneDir> <figDir>
+// Phone-sized screenshots of the real app UI for the paper. Usage: node ui_shots.js <repoRoot> <photoDir> <figDir>
 const http = require('http');
 const fs = require('fs');
 const path = require('path');
 const { chromium } = require('playwright');
 
-const [root, scene, fig] = process.argv.slice(2).map((p) => path.resolve(p));
+const [root, photos, fig] = process.argv.slice(2).map((p) => path.resolve(p));
 const server = http.createServer((req, res) => {
   const u = decodeURIComponent(req.url.split('?')[0]);
   const f = path.join(root, u === '/' ? 'index.html' : u);
@@ -24,7 +24,7 @@ const server = http.createServer((req, res) => {
   p = await b.newPage({ viewport: { width: 844, height: 390 }, deviceScaleFactor: 2 });
   await p.goto('http://localhost:8798/');
   const [fc] = await Promise.all([p.waitForEvent('filechooser'), p.click('#bTest')]);
-  await fc.setFiles(path.join(scene, 'fog_medium.png'));
+  await fc.setFiles(path.join(photos, 'road_east.jpg'));
   await p.click('[data-preset=dense]');
   await p.waitForTimeout(2500);
   await p.screenshot({ path: path.join(fig, 'ui_dense.png') });

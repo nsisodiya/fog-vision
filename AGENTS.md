@@ -20,3 +20,4 @@ with a test photo (the "test with a photo" button) and confirm there are no cons
 
 `paper/` holds the technical report. Never put invented, synthetic or simulated results in it as if they were
 measurements: rendered images are for illustration only and must be labelled as such. Cartoon mode stays out of it.
+Figures use the real, openly licensed photographs in `paper/photos`; keep `CREDITS.md` and the credits in the paper up to date.

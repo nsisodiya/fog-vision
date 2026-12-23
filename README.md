@@ -10,7 +10,7 @@ A 100% front-end web app that uses the phone's rear camera and a real-time WebGL
 
 ## How it works (paper)
 
-A technical report describes the algorithm in detail for expert review, with equations and an image of what each stage does: **[paper/fog-vision-paper.pdf](paper/fog-vision-paper.pdf)** (also at https://fogvision.in/paper/fog-vision-paper.pdf). It contains no performance evaluation; the system has not yet been tested on recorded night-fog footage. Reviews are welcome as GitHub issues.
+A technical report describes the algorithm in detail for expert review, with equations and an image of what each stage does: **[paper/fog-vision-paper.pdf](paper/fog-vision-paper.pdf)** (also at https://fogvision.in/paper/fog-vision-paper.pdf). It uses seven real fog photographs ([credits](paper/photos/CREDITS.md)) as examples. It contains no performance evaluation, and the system has not yet been tested on fog video. Reviews are welcome as GitHub issues.
 
 ## Usage
 
@@ -100,4 +100,4 @@ Issues and pull requests are welcome at https://github.com/nsisodiya/fog-vision.
 
 ## License
 
-[MIT](LICENSE) © 2026 Narendra Sisodiya
+[MIT](LICENSE) © 2026 Narendra Sisodiya. The photographs in `paper/photos`, and figures made from them, have [their own licences](paper/photos/CREDITS.md).
