@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<title>Fog Vision: Real-Time Client-Side Visibility Enhancement for Night Fog on Commodity Phone GPUs</title>
+<title>Fog Vision: A Browser-Based, Real-Time Visibility Enhancement Pipeline for Night Fog</title>
 {{css}}
 <style>
   @page { size: A4; }
@@ -60,30 +60,24 @@
 </head>
 <body>
 
-<h1 class="title">Fog Vision: Real-Time Client-Side Visibility Enhancement for Night Fog on Commodity Phone GPUs</h1>
-<p class="subtitle">Design, implementation and evaluation of a WebGL&nbsp;1 dehazing, local-contrast and road-abstraction pipeline that runs entirely in the browser</p>
+<h1 class="title">Fog Vision: A Browser-Based, Real-Time Visibility Enhancement Pipeline for Night Fog</h1>
+<p class="subtitle">System description and algorithm, for technical review</p>
 <div class="authors"><b>Narendra Sisodiya</b></div>
-<div class="meta">Technical report · {{date}} · Live system: <a href="https://fogvision.in/">fogvision.in</a> · Source (MIT): <a href="https://github.com/nsisodiya/fog-vision">github.com/nsisodiya/fog-vision</a> · Code revision <span class="mono">{{commit}}</span></div>
+<div class="meta">Technical report, not peer reviewed · {{date}} · Live system: <a href="https://fogvision.in/">fogvision.in</a> · Source (MIT): <a href="https://github.com/nsisodiya/fog-vision">github.com/nsisodiya/fog-vision</a> · Code revision <span class="mono">{{commit}}</span></div>
 
 <div class="abstract">
 <h4>Abstract</h4>
-<p>Driving in dense fog at night is hazardous: our own headlights scatter back into the camera and the eye as a bright veil, while the light returning from the road and from obstacles is attenuated twice on its way out and back. This report describes <i>Fog Vision</i>, a web application that turns an ordinary phone into a real-time visibility aid. It uses the phone's rear camera and runs a seven-stage GPU pipeline written for the most conservative graphics target available on the web: WebGL&nbsp;1, GLSL ES&nbsp;1.0 and 8-bit RGBA textures only. The pipeline combines (i) temporal exponential averaging for sensor-noise suppression, (ii) a block-averaged dark-channel transmission estimate with a percentile airlight tracker, (iii) a luminance-only inversion of the atmospheric scattering model, (iv) a locally adaptive contrast gain driven by an 8-bit-safe mean-absolute-deviation statistic and gated in near-black regions, and (v) optional lane highlighting. An optional <i>Cartoon</i> mode adds an image-abstraction stage (a structure-tensor flow field, a flow-aligned bilateral filter, difference-of-Gaussians outlines with line-integral smoothing and a bright-ridge lane detector) that renders the road as flat tone bands with continuous lane strokes. Nothing leaves the device.</p>
-<p>We give the complete mathematical description of every stage, a cost model in texture fetches, and an evaluation on a physically motivated synthetic night-fog benchmark with a known fog-free reference. Measured noise reduction from the temporal filter matches the analytic prediction ({{dense:noiseRatio}}× vs 0.65×). The <i>Dense</i> and <i>Night</i> presets give the highest contrast-to-noise ratio for a dark-clothed pedestrian at 22&nbsp;m in medium fog ({{medium:fvd:ped_cnr}} and {{medium:fvn:ped_cnr}}, against {{medium:dcp:ped_cnr}} for the dark channel prior and {{medium:inT:ped_cnr}} for the unprocessed input). They achieve this at the price of a {{medium:amp:fvd}}× increase in flat-region noise. Cartoon mode removes almost all noise and yields the cleanest lane rendering, but it can erase low-contrast obstacles. We discuss these trade-offs, the physical limit set by two-way attenuation, and the safety constraints of such a tool.</p>
-<p class="keywords"><b>Keywords:</b> dehazing · night fog · dark channel prior · local contrast enhancement · image abstraction · WebGL · real-time · driver assistance · privacy-preserving computing</p>
+<p>Fog Vision is a web page that uses a phone's rear camera and GPU to make a foggy night road easier to see. This report describes how it works, in enough detail for an expert to review or re-implement it. Each video frame passes through a temporal noise filter, a low-resolution analysis that estimates local haze, brightness and contrast, and one full-resolution shader. That shader inverts the atmospheric scattering model on luminance, applies a contrast gain that adapts to each region, evens out brightness, and optionally highlights strong edges such as lane borders. The pipeline uses only WebGL&nbsp;1 and 8-bit textures so that it can run on a wide range of phones, and several design choices follow from that limit. All processing happens on the device.</p>
+<p>The report gives the equations, constants and sampling patterns taken from the source code, and shows the output of every stage. It contains <b>no performance evaluation</b>: the system has not yet been tested on recorded fog footage, and no claim is made about how much it improves visibility. Known weaknesses and open questions are listed for reviewers.</p>
+<p class="keywords"><b>Keywords:</b> dehazing · night fog · dark channel prior · local contrast enhancement · WebGL · real-time video</p>
 </div>
 
 <h2>1&nbsp;&nbsp;Introduction</h2>
-<p>Fog reduces visibility through two mechanisms. Light from a scene point is attenuated exponentially with distance, and light scattered by the water droplets adds a veil (airlight) that lowers contrast [1,&nbsp;2]. By day the airlight is roughly uniform and comes from the sky, and single-image dehazing methods built on the atmospheric scattering model work well [3,&nbsp;4,&nbsp;6]. At night the situation is different and in several ways worse [7,&nbsp;8,&nbsp;9]. The dominant light source is the observer's own headlights, so (a) the veil is bright directly in front of the vehicle and non-uniform, (b) light reflected by the road or an obstacle crosses the fog twice, and (c) the sensor operates at low photon counts where noise is significant.</p>
-<p>Phones are ubiquitous, have good cameras and capable GPUs, and modern browsers expose both the camera [22] and the GPU [21] to web pages. A web application needs no installation, works across platforms, and can guarantee by construction that no video is uploaded. The cost is a narrow programming model. To run on <i>every</i> phone we restrict ourselves to WebGL&nbsp;1 with 8-bit RGBA render targets: no floating-point textures, no compute shaders and no extensions.</p>
-<p>This report documents the resulting system end to end. Our contributions are:</p>
-<ul class="contrib">
-<li>A <b>complete real-time dehaze and contrast pipeline</b> designed around 8-bit storage (§4). It uses a block-mean dark channel, a mean-absolute-deviation local statistic in place of variance, a luminance-only scattering-model inversion with a chroma-ratio colour restore, a target-deviation contrast-gain law, and a dark-region gate that keeps black sky black.</li>
-<li>A <b>GPU image-abstraction mode</b> (§5) adapting structure-adaptive filtering [13–16] to WebGL&nbsp;1 and 8-bit storage, with a two-scale bright-ridge detector that renders lane paint as continuous strokes.</li>
-<li>A <b>cost model</b> in texture fetches that predicts relative frame time (§6), and a <b>reproducible synthetic night-fog benchmark</b> with a fog-free reference, depth and masks (§7). On it we compare the system against global histogram equalisation, CLAHE [17] and the dark channel prior [4].</li>
-<li>An honest account of <b>limitations and safety</b> (§8): noise amplification, physical visibility bounds, temporal lag, and the risk of abstraction removing obstacles.</li>
-</ul>
+<p>Fog reduces visibility in two ways. Light from a scene point is attenuated exponentially with distance, and light scattered by water droplets adds a veil, the <i>airlight</i>, that lowers contrast [1,&nbsp;2]. By day the airlight comes mostly from the sky and is often treated as uniform, an assumption shared by many single-image dehazing methods [3,&nbsp;4,&nbsp;6]. At night on an unlit road the main light source is the vehicle's own headlights. The veil is then bright in front of the vehicle and uneven, the light reflected by the road crosses the fog twice, and the camera works in low light where noise is significant.</p>
+<p>Phones have a camera and a GPU, and browsers expose both to web pages [13,&nbsp;14]. A web page needs no installation and can process video without uploading it. Fog Vision explores what can be done within those limits, with established techniques arranged so that they fit a phone browser.</p>
+<p><b>Scope.</b> The building blocks are known: recursive temporal filtering, the scattering model, a variant of the dark channel prior, and local contrast normalisation. What this report documents is their combination, their adaptation to 8-bit textures, and the exact constants in use. Those constants were chosen by eye, not by optimisation on data. The app also has a stylised display mode made for fun, which is outside the scope of this report.</p>
 
-<h2>2&nbsp;&nbsp;Background and related work</h2>
+<h2>2&nbsp;&nbsp;Background</h2>
 <h3>2.1&nbsp;&nbsp;Atmospheric scattering model</h3>
 <p>Koschmieder's law [1] and its formalisation by Narasimhan and Nayar [2,&nbsp;3] model the observed intensity $I$ at pixel $\mathbf{x}$ as a mix of the scene radiance $J$ and a global airlight $A$:</p>
 $$ I(\mathbf{x}) = J(\mathbf{x})\,t(\mathbf{x}) + A\,\bigl(1-t(\mathbf{x})\bigr), \qquad t(\mathbf{x}) = e^{-\beta d(\mathbf{x})}, \tag{1} $$
@@ -94,25 +88,20 @@ $$ J(\mathbf{x}) = \frac{I(\mathbf{x}) - A}{\max\bigl(t(\mathbf{x}),\,t_0\bigr)}
 <p>He et al. [4] observed that in haze-free outdoor images most local patches contain some pixel that is very dark in at least one colour channel. The <i>dark channel</i> $D(\mathbf{x}) = \min_{\mathbf{y}\in\Omega(\mathbf{x})} \min_c I_c(\mathbf{y})$ is therefore dominated by airlight in hazy images, which gives the estimate $\tilde t = 1 - \omega\, D(I/A)$ with $\omega \approx 0.95$ keeping a little haze for depth perception. The min-filter produces block artefacts, which He et al. removed first by soft matting and later by the guided filter [5]. Tarel and Hautière [6] proposed a fast alternative using median-based local statistics. All of these assume a single global $A$.</p>
 
 <h3>2.3&nbsp;&nbsp;Night-time dehazing</h3>
-<p>Night scenes violate the global-airlight assumption. Artificial lights create locally varying, coloured airlight and halos (glow) from forward scattering. Li et al. [7] separate the glow layer before dehazing, Ancuti et al. [8] fuse multi-scale derived inputs, and Zhang et al. [9] build a synthetic night-haze benchmark with spatially varying illumination. These methods produce high-quality stills but are designed for offline processing at a cost far above a 33&nbsp;ms frame budget on a phone browser.</p>
-
+<p>Night scenes break the assumption of one global airlight, because artificial lights create uneven, coloured airlight and halos (glow). Li et al. [7] separate the glow before dehazing, Ancuti et al. [8] fuse several inputs derived from the image, and Zhang et al. [9] synthesise night-time hazy images for training and benchmarking. Fog Vision does not implement glow removal or a local airlight; §7.2 discusses the consequences.</p>
 <h3>2.4&nbsp;&nbsp;Local contrast enhancement</h3>
-<p>Histogram equalisation and its adaptive, contrast-limited form CLAHE [17] are standard, physically agnostic enhancers. CLAHE limits the slope of the local mapping to avoid amplifying noise. Our contrast stage instead fixes a <i>target local deviation</i> (§4.5.5): a simple, closed-form law that a single fragment shader can evaluate from two low-resolution statistics.</p>
-
-<h3>2.5&nbsp;&nbsp;Image abstraction</h3>
-<p>Real-time video abstraction [13] combines iterated bilateral filtering [12], luminance quantisation and difference-of-Gaussians (DoG) edges. Kang et al. [14] made DoG lines coherent by smoothing them along an <i>edge-tangent flow</i>, and Kyprianidis and Döllner [15] derived that flow from the smoothed structure tensor [24] and made the bilateral filter separable along and across it. Winnemöller et al. later generalised the DoG as XDoG [16]. The along-flow smoothing is a line integral convolution [18]. Our Cartoon mode follows this line of work and adds a lane-specific ridge detector.</p>
+<p>Adaptive histogram equalisation and its contrast-limited form CLAHE [10] raise local contrast without a physical model. CLAHE limits the slope of the local mapping to avoid over-amplifying noise. Fog Vision uses a simpler rule that one shader can evaluate from two low-resolution statistics: it scales the detail so that the local deviation approaches a fixed target, up to a maximum gain (§4.5.5).</p>
 
 <h2>3&nbsp;&nbsp;System overview</h2>
-<p>Fog Vision is a single self-contained <span class="mono">index.html</span> (inline CSS and JavaScript, about 40&nbsp;kB) served from a static host. Figure&nbsp;1 shows the data flow. The camera stream is requested with <span class="mono">getUserMedia</span> preferring the rear camera at 1920×1080 and 30&nbsp;fps [22]. Each animation frame, the current video frame is uploaded to a texture and pushed through a chain of fragment-shader passes that render full-screen quads into framebuffer objects (FBOs). The final pass draws to the visible canvas. The only GPU-to-CPU transfer is a 160×90 read-back every sixth frame for airlight estimation.</p>
-
+<p>Fog Vision is a single <span class="mono">index.html</span> with inline CSS, JavaScript and shaders. Figure&nbsp;1 shows the data flow and Algorithm&nbsp;1 the work done per frame. Every GPU step is a fragment shader that draws a full-screen quad into a texture, or finally to the canvas.</p>
 <figure>
-<svg viewBox="0 0 720 312" width="100%" xmlns="http://www.w3.org/2000/svg">
+<svg viewBox="0 0 720 246" width="100%" xmlns="http://www.w3.org/2000/svg">
   <defs>
     <marker id="ar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#3b3f47"/></marker>
     <style>
       .b{fill:#fff;stroke:#3b3f47;stroke-width:1} .t{font-size:10.5px;fill:#16181d;font-weight:600} .s{font-size:8.6px;fill:#5a5f6a}
       .a{stroke:#3b3f47;stroke-width:1.1;fill:none;marker-end:url(#ar)} .amb{fill:#fff6e2;stroke:#c77700} .cpu{fill:#eef3fb;stroke:#4a6fa5}
-      .toon{fill:#e8f7f5;stroke:#12867a} .lbl{font-size:9px;fill:#5a5f6a;font-style:italic}
+      .lbl{font-size:9px;fill:#5a5f6a;font-style:italic}
     </style>
   </defs>
   <!-- row 1 -->
@@ -133,45 +122,67 @@ $$ J(\mathbf{x}) = \frac{I(\mathbf{x}) - A}{\max\bigl(t(\mathbf{x}),\,t_0\bigr)}
   <text class="s" x="134" y="200">spatial denoise → Y / chroma split → dehaze t = clamp(1 − ω D̄ / A) → J, μ_J, σ_J</text>
   <text class="s" x="134" y="213">→ dark gate lit(μ) → gain g = clamp(σ*/(σ_J+ε), 1, c) → flatten mean → Yₒ</text>
   <text class="s" x="134" y="226">→ chroma restore → exposure/gamma → (lane Sobel highlight) → (compare split)</text>
-  <path class="a" d="M286,66 V150 H200 V164"/><path class="a" d="M543,138 V164"/><path class="a" d="M664,66 V152 H560 V164"/><path class="a" d="M440,66 V78"/>
+  <path class="a" d="M286,66 V150 H200 V164"/><path class="a" d="M543,138 V164"/><path class="a" d="M664,66 V152 H560 V164"/>
   <rect class="b cpu" x="614" y="176" width="100" height="52" rx="5"/><text class="t" x="664" y="198" text-anchor="middle">Canvas</text><text class="s" x="664" y="212" text-anchor="middle">object-fit: contain</text>
   <path class="a" d="M592,203 H612"/>
-  <!-- toon -->
-  <rect class="b toon" x="6" y="262" width="708" height="42" rx="6"/>
-  <text class="t" x="18" y="279">⑥ Cartoon mode (½ resolution, optional)</text>
-  <text class="s" x="18" y="294">final → FBO → copy ½ → structure tensor + blur → flow bilateral ×3 (across, along) → DoG + ridge → line integral along flow → cel shading + ink + lane paint → canvas</text>
-  <path class="a" d="M356,240 V260"/>
-  <text class="lbl" x="606" y="256">replaces ⑤ → canvas when enabled</text>
-</svg>
-<figcaption><b>Figure 1.</b> Data flow of Fog Vision. White boxes are fragment-shader passes on the GPU; blue boxes involve the CPU (camera, read-back, display). Statistics ② and ③ live at ⅛ resolution (160×90 for a 1280×720 frame) and are interpolated bilinearly when the full-resolution final shader ⑤ samples them. The optional abstraction stage ⑥ takes ⑤'s output as its input.</figcaption>
+  </svg>
+<figcaption><b>Figure 1.</b> Data flow. White boxes are GPU passes, blue boxes involve the CPU, and the amber box is the final shader. The statistics ② and ③ are stored at ⅛ resolution (160×90 for a 1280×720 frame) and interpolated bilinearly when the final shader samples them.</figcaption>
+</figure>
+<pre><b>Algorithm 1</b>  One animation frame
+ 1  if the source size changed: reallocate all buffers, mark accumulator for reset
+ 2  upload the current video frame f
+ 3  a      ← mix(a, f, 1 − n_r)   [full resolution]   (Eq. 3)
+ 4  (D̄, μ) ← 8×8 block averages of a; blur twice   [1/8 resolution]   (Eq. 4)
+ 5  σ      ← 8×8 block mean of |Y(a) − μ|; blur twice   [1/8 resolution]   (Eq. 5)
+ 6  every 6th frame: read back μ; A ← 0.8·A + 0.2·max(0.25, 99.5th percentile of μ)   (Eq. 6)
+ 7  for every pixel, in one shader:
+ 8      I ← spatial denoise of a;  split I into luminance Y and colour ratio χ   (Eqs. 7, 8)
+ 9      t ← clamp(1 − ω·D̄/A, 0.12, 1);  dehaze Y, μ and σ with t and A   (Eq. 9)
+10      ℓ ← dark-region gate from μ;  g ← contrast gain from σ_J and ℓ   (Eqs. 10, 11)
+11      Y_o ← flattened mean + g·(J − μ_J)   (Eq. 12)
+12      restore colour; apply exposure and gamma   (Eq. 13)
+13      optionally blend amber on strong edges; optionally show the raw frame on the left   (Eq. 14)</pre>
+<p><b>Design constraints.</b> (1) <i>Portability:</i> WebGL&nbsp;1 and GLSL ES&nbsp;1.0 with RGBA8 textures and no extensions. (2) <i>Low latency:</i> no stage waits for a future frame. (3) <i>Bounded cost:</i> processing is capped at 1280 pixels on the long side, and the wide-area analysis runs at ⅛ resolution. (4) <i>Privacy:</i> no frame leaves the device.</p>
+<p><b>About the images in this report.</b> No recorded night-fog footage was available, so the figures use a <i>rendered</i> scene (Fig.&nbsp;2): a road lit by headlights, with fog from the scattering model and artificial sensor noise. Its fog, veil and noise settings were chosen by hand to look plausible and are not calibrated to any camera. The scene was fed to the real app, and the images show the app's real output. They illustrate what each step does. They are not evidence of performance on real fog.</p>
+<figure>
+<img src="{{fig:scene}}" style="width:100%;margin:0 auto">
+<figcaption><b>Figure 2.</b> The rendered illustration scene. (a) Without fog or noise. (b, c) Two of the noisy foggy inputs given to the app; V is the meteorological visibility used by the renderer. Unless stated otherwise, the figures below use (b).</figcaption>
 </figure>
 
-<p><b>Design constraints.</b> (1) <i>Portability:</i> WebGL&nbsp;1 and GLSL ES&nbsp;1.0 only, RGBA8 textures only, non-power-of-two textures with <span class="mono">CLAMP_TO_EDGE</span> and no mipmaps. (2) <i>Latency:</i> everything for a frame happens in one <span class="mono">requestAnimationFrame</span> callback, and no stage needs future frames. (3) <i>Bounded cost:</i> processing is capped at 1280 pixels on the long side, and full-resolution passes are restricted to a few texture fetches per pixel. (4) <i>Privacy:</i> there is no network I/O after the page loads, and settings persist only in <span class="mono">localStorage</span>. (5) <i>Safety:</i> the start screen states that the tool is for a passenger or a dash-mounted phone, and that the driver should not hold or watch it.</p>
-
 <h2>4&nbsp;&nbsp;The visibility-enhancement pipeline</h2>
-<p>Let $f_n$ be the $n$-th camera frame resampled to the processing resolution $W\times H$, with RGB values in $[0,1]$. Luminance uses the Rec.&nbsp;601 weights [20], $Y(\mathbf{c}) = 0.299\,c_r + 0.587\,c_g + 0.114\,c_b$. Every intermediate quantity is stored as an 8-bit unsigned normalised value, so all stored quantities are deliberately mapped into $[0,1]$ with as much of that range used as possible.</p>
+<p>Let $f_n$ be the $n$-th camera frame resampled to the processing resolution $W\times H$, with RGB values in $[0,1]$. Luminance uses the Rec.&nbsp;601 weights [12], $Y(\mathbf{c}) = 0.299\,c_r + 0.587\,c_g + 0.114\,c_b$. Every intermediate quantity is stored as an 8-bit unsigned normalised value, so all stored quantities are deliberately mapped into $[0,1]$ with as much of that range used as possible.</p>
 
 <h3>4.1&nbsp;&nbsp;Capture, upload and resolution management</h3>
-<p>The page requests <span class="mono">{facingMode: {ideal: 'environment'}, width: {ideal: 1920}, height: {ideal: 1080}, frameRate: {ideal: 30}}</span>. iOS requires the request to originate from a user gesture, so it is issued from the <i>Start camera</i> button, and the <span class="mono">&lt;video&gt;</span> element is <span class="mono">playsinline muted autoplay</span>. Each frame the video element is uploaded with <span class="mono">texImage2D</span> and <span class="mono">UNPACK_FLIP_Y_WEBGL&nbsp;=&nbsp;true</span>, so texture coordinates and GL framebuffer coordinates agree and the final draw is upright without any per-pass flips. The processing size is $W\times H = \mathrm{round}(s\,w,\ s\,h)$ with $s = \min(1, 1280/\max(w,h))$. When the video dimensions change, for example when the phone rotates, all framebuffers are reallocated and the temporal accumulator is reset. A hidden file input feeds a still photograph through exactly the same path. The evaluation in §7 uses the same mechanism with a canvas that plays a sequence of frames.</p>
+<p>The page requests <span class="mono">{facingMode: {ideal: 'environment'}, width: {ideal: 1920}, height: {ideal: 1080}, frameRate: {ideal: 30}}</span>. iOS requires the request to originate from a user gesture, so it is issued from the <i>Start camera</i> button, and the <span class="mono">&lt;video&gt;</span> element is <span class="mono">playsinline muted autoplay</span>. Each frame the video element is uploaded with <span class="mono">texImage2D</span> and <span class="mono">UNPACK_FLIP_Y_WEBGL&nbsp;=&nbsp;true</span>, so texture coordinates and GL framebuffer coordinates agree and the final draw is upright without any per-pass flips. The processing size is $W\times H = \mathrm{round}(s\,w,\ s\,h)$ with $s = \min(1, 1280/\max(w,h))$. When the video dimensions change, for example when the phone rotates, all framebuffers are reallocated and the temporal accumulator is reset. A hidden file input feeds a still photograph through exactly the same path. The figures in this report were made by feeding a sequence of rendered frames through that path (§3).</p>
 
 <h3>4.2&nbsp;&nbsp;Temporal denoising</h3>
 <p>The first pass blends the new frame into a running accumulator held in two ping-pong FBOs:</p>
 $$ a_n = n_r\, a_{n-1} + (1-n_r)\, f_n, \qquad a_0 = f_0 . \tag{3} $$
-<p>For a static scene with independent, identically distributed noise of variance $\sigma^2$, the steady-state variance of this exponential moving average (EMA) is $\sigma^2 (1-n_r)/(1+n_r)$. The noise standard deviation therefore falls by $\sqrt{(1-n_r)/(1+n_r)}$: a factor of 0.65 for the Dense preset ($n_r = 0.40$), 0.58 for Night boost ($n_r = 0.50$) and 0.50 for Cartoon ($n_r = 0.60$). A step change settles to 95&nbsp;% after $\ln 0.05/\ln n_r$ frames: 3.3 frames (110&nbsp;ms at 30&nbsp;fps) for $n_r = 0.40$. Figure&nbsp;3d plots both quantities. The filter has no motion compensation, so the price of the reduction is a short exponential trail behind moving edges (§8).</p>
+<p>For a static scene with independent, identically distributed noise of variance $\sigma^2$, the steady-state variance of this exponential moving average (EMA) is $\sigma^2 (1-n_r)/(1+n_r)$. The noise standard deviation therefore falls by $\sqrt{(1-n_r)/(1+n_r)}$: a factor of 0.65 for the Dense preset ($n_r = 0.40$) and 0.58 for Night boost ($n_r = 0.50$). These are theoretical values, not measurements: real sensor noise after a phone's own processing is neither independent between frames nor identically distributed. A step change settles to 95&nbsp;% after $\ln 0.05/\ln n_r$ frames: 3.3 frames (110&nbsp;ms at 30&nbsp;fps) for $n_r = 0.40$. Figure&nbsp;5d plots the noise factor. The filter has no motion compensation, so moving edges leave a short exponential trail (§7.2).</p>
+<figure>
+<img src="{{fig:temporal}}" style="width:100%;margin:0 auto">
+<figcaption><b>Figure 3.</b> The temporal filter on a crop around the pedestrian. (a) One noisy frame. (b) The accumulator read back from the GPU. Both crops use the same strong contrast stretch so that the grain is visible in print.</figcaption>
+</figure>
+
 
 <h3>4.3&nbsp;&nbsp;Local statistics at one-eighth resolution</h3>
-<p><b>Block dark channel and mean.</b> A pass at $\lceil W/8\rceil \times \lceil H/8\rceil$ computes, for each output texel, two averages over the corresponding 8×8 block of the accumulator. Each of its 16 bilinear taps sits exactly between four source texels, at offsets $\{-3,-1,1,3\}^2$ texels from the block centre, so the 16 taps see all 64 texels with equal weight. Writing $\bar{\mathbf{c}}_k$ for the colour returned by tap $k$:</p>
+<p><b>Block dark channel and mean.</b> A pass at $\lceil W/8\rceil \times \lceil H/8\rceil$ computes, for each output texel, two averages over the corresponding 8×8 block of the accumulator. Each of its 16 bilinear taps sits exactly between four source texels, at offsets $\{-3,-1,1,3\}^2$ texels from the block centre, so the 16 taps see all 64 texels with equal weight. (This is exact when $W$ and $H$ are multiples of 8, as for 1280×720, and approximate otherwise.) Writing $\bar{\mathbf{c}}_k$ for the colour returned by tap $k$:</p>
 $$ \bar D = \tfrac{1}{16}\textstyle\sum_k \min\bigl(\bar c_{k,r},\bar c_{k,g},\bar c_{k,b}\bigr), \qquad \mu = \tfrac{1}{16}\textstyle\sum_k Y(\bar{\mathbf{c}}_k). \tag{4} $$
-<p>$\bar D$ replaces He et al.'s min-filter with a <i>mean</i> of per-tap minima. It is a "soft" dark channel. It is cheaper, has no blocking or halo artefacts that would need matting or guided filtering, and is less sensitive to noise, because a min-filter over a noisy patch is biased downwards by the noise. Because a mean is at least as large as a minimum, $\bar D$ over-estimates the airlight contribution, so $\omega$ is chosen lower than He et al.'s 0.95 (0.60–0.88 across presets).</p>
-<p><b>Smoothing.</b> Both channels are then smoothed by a separable Gaussian applied as horizontal then vertical passes, the pair applied twice. Each 1-D pass is a 9-tap discrete Gaussian evaluated with five bilinear fetches [19]: weight 0.2270270 at the centre, 0.3162162 at $\pm1.3846$ texels and 0.0702703 at $\pm3.2308$ texels. One 1-D pass has a standard deviation of about 1.69 small texels, so two passes give about 2.4 small texels, roughly 19 full-resolution pixels including the 8×8 box. The statistics therefore describe neighbourhoods about 40 pixels across, large enough to average out noise and small enough to follow the road's perspective structure.</p>
+<p>$\bar D$ replaces He et al.'s min-filter with a <i>mean</i> of per-tap minima. It is a "soft" dark channel. It is cheap, varies smoothly, so it needs no matting or guided filtering, and avoids the downward bias that noise gives a min-filter. The price is that it departs from the statistical argument behind the prior: it is no longer the darkest pixel of a patch, and small bright objects raise it. Because a mean is at least as large as a minimum, $\bar D$ attributes more of the signal to airlight than the original prior would. The $\omega$ values are therefore below He et al.'s 0.95 (0.30–0.88 across the fog presets). They were tuned by eye.</p>
+<figure>
+<svg viewBox="0 0 660 192" width="100%" xmlns="http://www.w3.org/2000/svg"><rect x="20" y="24" width="20" height="20" fill="#fff" stroke="#c5c9d0" stroke-width="0.7"/><rect x="20" y="44" width="20" height="20" fill="#fff" stroke="#c5c9d0" stroke-width="0.7"/><rect x="20" y="64" width="20" height="20" fill="#fff" stroke="#c5c9d0" stroke-width="0.7"/><rect x="20" y="84" width="20" height="20" fill="#fff" stroke="#c5c9d0" stroke-width="0.7"/><rect x="20" y="104" width="20" height="20" fill="#fff" stroke="#c5c9d0" stroke-width="0.7"/><rect x="20" y="124" width="20" height="20" fill="#fff" stroke="#c5c9d0" stroke-width="0.7"/><rect x="20" y="144" width="20" height="20" fill="#fff" stroke="#c5c9d0" stroke-width="0.7"/><rect x="20" y="164" width="20" height="20" fill="#fff" stroke="#c5c9d0" stroke-width="0.7"/><rect x="40" y="24" width="20" height="20" fill="#fff" stroke="#c5c9d0" stroke-width="0.7"/><rect x="40" y="44" width="20" height="20" fill="#fff" stroke="#c5c9d0" stroke-width="0.7"/><rect x="40" y="64" width="20" height="20" fill="#fff" stroke="#c5c9d0" stroke-width="0.7"/><rect x="40" y="84" width="20" height="20" fill="#fff" stroke="#c5c9d0" stroke-width="0.7"/><rect x="40" y="104" width="20" height="20" fill="#fff" stroke="#c5c9d0" stroke-width="0.7"/><rect x="40" y="124" width="20" height="20" fill="#fff" stroke="#c5c9d0" stroke-width="0.7"/><rect x="40" y="144" width="20" height="20" fill="#fff" stroke="#c5c9d0" stroke-width="0.7"/><rect x="40" y="164" width="20" height="20" fill="#fff" stroke="#c5c9d0" stroke-width="0.7"/><rect x="60" y="24" width="20" height="20" fill="#fff" stroke="#c5c9d0" stroke-width="0.7"/><rect x="60" y="44" width="20" height="20" fill="#fff" stroke="#c5c9d0" stroke-width="0.7"/><rect x="60" y="64" width="20" height="20" fill="#fff" stroke="#c5c9d0" stroke-width="0.7"/><rect x="60" y="84" width="20" height="20" fill="#fff" stroke="#c5c9d0" stroke-width="0.7"/><rect x="60" y="104" width="20" height="20" fill="#fff" stroke="#c5c9d0" stroke-width="0.7"/><rect x="60" y="124" width="20" height="20" fill="#fff" stroke="#c5c9d0" stroke-width="0.7"/><rect x="60" y="144" width="20" height="20" fill="#fff" stroke="#c5c9d0" stroke-width="0.7"/><rect x="60" y="164" width="20" height="20" fill="#fff" stroke="#c5c9d0" stroke-width="0.7"/><rect x="80" y="24" width="20" height="20" fill="#fff" stroke="#c5c9d0" stroke-width="0.7"/><rect x="80" y="44" width="20" height="20" fill="#fff" stroke="#c5c9d0" stroke-width="0.7"/><rect x="80" y="64" width="20" height="20" fill="#fff" stroke="#c5c9d0" stroke-width="0.7"/><rect x="80" y="84" width="20" height="20" fill="#fff" stroke="#c5c9d0" stroke-width="0.7"/><rect x="80" y="104" width="20" height="20" fill="#fff" stroke="#c5c9d0" stroke-width="0.7"/><rect x="80" y="124" width="20" height="20" fill="#fff" stroke="#c5c9d0" stroke-width="0.7"/><rect x="80" y="144" width="20" height="20" fill="#fff" stroke="#c5c9d0" stroke-width="0.7"/><rect x="80" y="164" width="20" height="20" fill="#fff" stroke="#c5c9d0" stroke-width="0.7"/><rect x="100" y="24" width="20" height="20" fill="#fff" stroke="#c5c9d0" stroke-width="0.7"/><rect x="100" y="44" width="20" height="20" fill="#fff" stroke="#c5c9d0" stroke-width="0.7"/><rect x="100" y="64" width="20" height="20" fill="#fff" stroke="#c5c9d0" stroke-width="0.7"/><rect x="100" y="84" width="20" height="20" fill="#fff" stroke="#c5c9d0" stroke-width="0.7"/><rect x="100" y="104" width="20" height="20" fill="#fff" stroke="#c5c9d0" stroke-width="0.7"/><rect x="100" y="124" width="20" height="20" fill="#fff" stroke="#c5c9d0" stroke-width="0.7"/><rect x="100" y="144" width="20" height="20" fill="#fff" stroke="#c5c9d0" stroke-width="0.7"/><rect x="100" y="164" width="20" height="20" fill="#fff" stroke="#c5c9d0" stroke-width="0.7"/><rect x="120" y="24" width="20" height="20" fill="#fff" stroke="#c5c9d0" stroke-width="0.7"/><rect x="120" y="44" width="20" height="20" fill="#fff" stroke="#c5c9d0" stroke-width="0.7"/><rect x="120" y="64" width="20" height="20" fill="#fff" stroke="#c5c9d0" stroke-width="0.7"/><rect x="120" y="84" width="20" height="20" fill="#fff" stroke="#c5c9d0" stroke-width="0.7"/><rect x="120" y="104" width="20" height="20" fill="#fff" stroke="#c5c9d0" stroke-width="0.7"/><rect x="120" y="124" width="20" height="20" fill="#fff" stroke="#c5c9d0" stroke-width="0.7"/><rect x="120" y="144" width="20" height="20" fill="#fff" stroke="#c5c9d0" stroke-width="0.7"/><rect x="120" y="164" width="20" height="20" fill="#fff" stroke="#c5c9d0" stroke-width="0.7"/><rect x="140" y="24" width="20" height="20" fill="#fff" stroke="#c5c9d0" stroke-width="0.7"/><rect x="140" y="44" width="20" height="20" fill="#fff" stroke="#c5c9d0" stroke-width="0.7"/><rect x="140" y="64" width="20" height="20" fill="#fff" stroke="#c5c9d0" stroke-width="0.7"/><rect x="140" y="84" width="20" height="20" fill="#fff" stroke="#c5c9d0" stroke-width="0.7"/><rect x="140" y="104" width="20" height="20" fill="#fff" stroke="#c5c9d0" stroke-width="0.7"/><rect x="140" y="124" width="20" height="20" fill="#fff" stroke="#c5c9d0" stroke-width="0.7"/><rect x="140" y="144" width="20" height="20" fill="#fff" stroke="#c5c9d0" stroke-width="0.7"/><rect x="140" y="164" width="20" height="20" fill="#fff" stroke="#c5c9d0" stroke-width="0.7"/><rect x="160" y="24" width="20" height="20" fill="#fff" stroke="#c5c9d0" stroke-width="0.7"/><rect x="160" y="44" width="20" height="20" fill="#fff" stroke="#c5c9d0" stroke-width="0.7"/><rect x="160" y="64" width="20" height="20" fill="#fff" stroke="#c5c9d0" stroke-width="0.7"/><rect x="160" y="84" width="20" height="20" fill="#fff" stroke="#c5c9d0" stroke-width="0.7"/><rect x="160" y="104" width="20" height="20" fill="#fff" stroke="#c5c9d0" stroke-width="0.7"/><rect x="160" y="124" width="20" height="20" fill="#fff" stroke="#c5c9d0" stroke-width="0.7"/><rect x="160" y="144" width="20" height="20" fill="#fff" stroke="#c5c9d0" stroke-width="0.7"/><rect x="160" y="164" width="20" height="20" fill="#fff" stroke="#c5c9d0" stroke-width="0.7"/><circle cx="40" cy="44" r="4" fill="#c77700"/><circle cx="40" cy="84" r="4" fill="#c77700"/><circle cx="40" cy="124" r="4" fill="#c77700"/><circle cx="40" cy="164" r="4" fill="#c77700"/><circle cx="80" cy="44" r="4" fill="#c77700"/><circle cx="80" cy="84" r="4" fill="#c77700"/><circle cx="80" cy="124" r="4" fill="#c77700"/><circle cx="80" cy="164" r="4" fill="#c77700"/><circle cx="120" cy="44" r="4" fill="#c77700"/><circle cx="120" cy="84" r="4" fill="#c77700"/><circle cx="120" cy="124" r="4" fill="#c77700"/><circle cx="120" cy="164" r="4" fill="#c77700"/><circle cx="160" cy="44" r="4" fill="#c77700"/><circle cx="160" cy="84" r="4" fill="#c77700"/><circle cx="160" cy="124" r="4" fill="#c77700"/><circle cx="160" cy="164" r="4" fill="#c77700"/><rect x="250" y="24" width="32" height="32" fill="#fff" stroke="#c5c9d0" stroke-width="0.7"/><rect x="250" y="56" width="32" height="32" fill="#fff" stroke="#c5c9d0" stroke-width="0.7"/><rect x="250" y="88" width="32" height="32" fill="#fff" stroke="#c5c9d0" stroke-width="0.7"/><rect x="250" y="120" width="32" height="32" fill="#fff" stroke="#c5c9d0" stroke-width="0.7"/><rect x="250" y="152" width="32" height="32" fill="#fff" stroke="#c5c9d0" stroke-width="0.7"/><rect x="282" y="24" width="32" height="32" fill="#fff" stroke="#c5c9d0" stroke-width="0.7"/><rect x="282" y="56" width="32" height="32" fill="#fff" stroke="#c5c9d0" stroke-width="0.7"/><rect x="282" y="88" width="32" height="32" fill="#fff" stroke="#c5c9d0" stroke-width="0.7"/><rect x="282" y="120" width="32" height="32" fill="#fff" stroke="#c5c9d0" stroke-width="0.7"/><rect x="282" y="152" width="32" height="32" fill="#fff" stroke="#c5c9d0" stroke-width="0.7"/><rect x="314" y="24" width="32" height="32" fill="#fff" stroke="#c5c9d0" stroke-width="0.7"/><rect x="314" y="56" width="32" height="32" fill="#fff" stroke="#c5c9d0" stroke-width="0.7"/><rect x="314" y="88" width="32" height="32" fill="#fff" stroke="#c5c9d0" stroke-width="0.7"/><rect x="314" y="120" width="32" height="32" fill="#fff" stroke="#c5c9d0" stroke-width="0.7"/><rect x="314" y="152" width="32" height="32" fill="#fff" stroke="#c5c9d0" stroke-width="0.7"/><rect x="346" y="24" width="32" height="32" fill="#fff" stroke="#c5c9d0" stroke-width="0.7"/><rect x="346" y="56" width="32" height="32" fill="#fff" stroke="#c5c9d0" stroke-width="0.7"/><rect x="346" y="88" width="32" height="32" fill="#fff" stroke="#c5c9d0" stroke-width="0.7"/><rect x="346" y="120" width="32" height="32" fill="#fff" stroke="#c5c9d0" stroke-width="0.7"/><rect x="346" y="152" width="32" height="32" fill="#fff" stroke="#c5c9d0" stroke-width="0.7"/><rect x="378" y="24" width="32" height="32" fill="#fff" stroke="#c5c9d0" stroke-width="0.7"/><rect x="378" y="56" width="32" height="32" fill="#fff" stroke="#c5c9d0" stroke-width="0.7"/><rect x="378" y="88" width="32" height="32" fill="#fff" stroke="#c5c9d0" stroke-width="0.7"/><rect x="378" y="120" width="32" height="32" fill="#fff" stroke="#c5c9d0" stroke-width="0.7"/><rect x="378" y="152" width="32" height="32" fill="#fff" stroke="#c5c9d0" stroke-width="0.7"/><circle cx="330.0" cy="104.0" r="5" fill="#16181d"/><circle cx="394.0" cy="104.0" r="4" fill="#c77700"/><circle cx="266.0" cy="104.0" r="4" fill="#c77700"/><circle cx="330.0" cy="168.0" r="4" fill="#c77700"/><circle cx="330.0" cy="40.0" r="4" fill="#c77700"/><circle cx="362.0" cy="136.0" r="4" fill="#c77700"/><circle cx="362.0" cy="72.0" r="4" fill="#c77700"/><circle cx="298.0" cy="136.0" r="4" fill="#c77700"/><circle cx="298.0" cy="72.0" r="4" fill="#c77700"/><rect x="480" y="24" width="32" height="32" fill="#fff" stroke="#c5c9d0" stroke-width="0.7"/><rect x="480" y="56" width="32" height="32" fill="#fff" stroke="#c5c9d0" stroke-width="0.7"/><rect x="480" y="88" width="32" height="32" fill="#fff" stroke="#c5c9d0" stroke-width="0.7"/><rect x="480" y="120" width="32" height="32" fill="#fff" stroke="#c5c9d0" stroke-width="0.7"/><rect x="480" y="152" width="32" height="32" fill="#fff" stroke="#c5c9d0" stroke-width="0.7"/><rect x="512" y="24" width="32" height="32" fill="#fff" stroke="#c5c9d0" stroke-width="0.7"/><rect x="512" y="56" width="32" height="32" fill="#fff" stroke="#c5c9d0" stroke-width="0.7"/><rect x="512" y="88" width="32" height="32" fill="#fff" stroke="#c5c9d0" stroke-width="0.7"/><rect x="512" y="120" width="32" height="32" fill="#fff" stroke="#c5c9d0" stroke-width="0.7"/><rect x="512" y="152" width="32" height="32" fill="#fff" stroke="#c5c9d0" stroke-width="0.7"/><rect x="544" y="24" width="32" height="32" fill="#fff" stroke="#c5c9d0" stroke-width="0.7"/><rect x="544" y="56" width="32" height="32" fill="#fff" stroke="#c5c9d0" stroke-width="0.7"/><rect x="544" y="88" width="32" height="32" fill="#fff" stroke="#c5c9d0" stroke-width="0.7"/><rect x="544" y="120" width="32" height="32" fill="#fff" stroke="#c5c9d0" stroke-width="0.7"/><rect x="544" y="152" width="32" height="32" fill="#fff" stroke="#c5c9d0" stroke-width="0.7"/><rect x="576" y="24" width="32" height="32" fill="#fff" stroke="#c5c9d0" stroke-width="0.7"/><rect x="576" y="56" width="32" height="32" fill="#fff" stroke="#c5c9d0" stroke-width="0.7"/><rect x="576" y="88" width="32" height="32" fill="#fff" stroke="#c5c9d0" stroke-width="0.7"/><rect x="576" y="120" width="32" height="32" fill="#fff" stroke="#c5c9d0" stroke-width="0.7"/><rect x="576" y="152" width="32" height="32" fill="#fff" stroke="#c5c9d0" stroke-width="0.7"/><rect x="608" y="24" width="32" height="32" fill="#fff" stroke="#c5c9d0" stroke-width="0.7"/><rect x="608" y="56" width="32" height="32" fill="#fff" stroke="#c5c9d0" stroke-width="0.7"/><rect x="608" y="88" width="32" height="32" fill="#fff" stroke="#c5c9d0" stroke-width="0.7"/><rect x="608" y="120" width="32" height="32" fill="#fff" stroke="#c5c9d0" stroke-width="0.7"/><rect x="608" y="152" width="32" height="32" fill="#fff" stroke="#c5c9d0" stroke-width="0.7"/><circle cx="560.0" cy="104.0" r="5" fill="#16181d"/><circle cx="512.0" cy="56.0" r="4" fill="#c77700"/><text x="503.0" y="50.0" text-anchor="middle" style="font-size:8px;font-weight:400;fill:#16181d">×1</text><circle cx="512.0" cy="104.0" r="4" fill="#c77700"/><text x="503.0" y="98.0" text-anchor="middle" style="font-size:8px;font-weight:400;fill:#16181d">×2</text><circle cx="512.0" cy="152.0" r="4" fill="#c77700"/><text x="503.0" y="146.0" text-anchor="middle" style="font-size:8px;font-weight:400;fill:#16181d">×1</text><circle cx="560.0" cy="56.0" r="4" fill="#c77700"/><text x="569.0" y="50.0" text-anchor="middle" style="font-size:8px;font-weight:400;fill:#16181d">×2</text><circle cx="560.0" cy="152.0" r="4" fill="#c77700"/><text x="569.0" y="146.0" text-anchor="middle" style="font-size:8px;font-weight:400;fill:#16181d">×2</text><circle cx="608.0" cy="56.0" r="4" fill="#c77700"/><text x="617.0" y="50.0" text-anchor="middle" style="font-size:8px;font-weight:400;fill:#16181d">×1</text><circle cx="608.0" cy="104.0" r="4" fill="#c77700"/><text x="617.0" y="98.0" text-anchor="middle" style="font-size:8px;font-weight:400;fill:#16181d">×2</text><circle cx="608.0" cy="152.0" r="4" fill="#c77700"/><text x="617.0" y="146.0" text-anchor="middle" style="font-size:8px;font-weight:400;fill:#16181d">×1</text><text x="100" y="14" text-anchor="middle" style="font-size:10.5px;font-weight:600;fill:#16181d">(a) block statistics</text><text x="330" y="14" text-anchor="middle" style="font-size:10.5px;font-weight:600;fill:#16181d">(b) spatial denoise</text><text x="560" y="14" text-anchor="middle" style="font-size:10.5px;font-weight:600;fill:#16181d">(c) lane Sobel</text></svg>
+<figcaption><b>Figure 4.</b> Sampling patterns, drawn on the texel grid; amber dots are texture fetches, black dots the pixel being computed. (a) Each ⅛-resolution statistic uses 16 bilinear fetches at texel corners, so each returns the average of 2×2 texels and together they cover the 8×8 block. (b) The eight neighbours averaged by the spatial denoiser, Eq.&nbsp;(7). (c) The Sobel taps at ±1.5 texels, which fall on texel edges and corners and therefore pre-smooth the image; labels show the magnitude of the Sobel weight.</figcaption>
+</figure>
+
+<p><b>Smoothing.</b> Both channels are then smoothed by a separable Gaussian applied as horizontal then vertical passes, the pair applied twice. Each 1-D pass is a 9-tap discrete Gaussian evaluated with five bilinear fetches [11]: weight 0.2270270 at the centre, 0.3162162 at $\pm1.3846$ texels and 0.0702703 at $\pm3.2308$ texels. One 1-D pass has a standard deviation of about 1.69 small texels, so two passes give about 2.4 small texels, roughly 19 full-resolution pixels including the 8×8 box. The statistics therefore describe neighbourhoods about 40 pixels across, a compromise between averaging out noise and following the perspective structure of the road.</p>
 <p><b>Local deviation.</b> A second ⅛-resolution pass measures local contrast as a mean absolute deviation (MAD) from the smoothed mean:</p>
-$$ \sigma = \mathrm{clamp}\!\left(\tfrac{4}{16}\textstyle\sum_k \bigl|\,Y(\bar{\mathbf{c}}_k) - \mu(\mathbf{x}_k)\bigr|,\ 0,\ 1\right), \tag{5} $$
-<p>followed by the same Gaussian smoothing. The textbook alternative, $\mathrm{Var}[Y] = E[Y^2] - E[Y]^2$, is catastrophically ill-conditioned in 8-bit storage. In a fog image $E[Y^2]$ and $E[Y]^2$ are both near 0.1–0.3 and differ by less than one quantisation step ($1/255$), so the difference is mostly rounding error. The MAD is computed directly from differences, needs one stored channel, and the ×4 scale spreads the useful range ($\sigma \lesssim 0.25$) over the whole byte, a resolution of $1/1020 \approx 0.001$. The final shader divides by 4 again. For Gaussian noise the MAD equals $\sqrt{2/\pi}\,\approx 0.80$ times the standard deviation, a constant factor absorbed into the gain law's target $\sigma^*$.</p>
+$$ \sigma = \tfrac{1}{16}\textstyle\sum_k \bigl|\,Y(\bar{\mathbf{c}}_k) - \mu(\mathbf{x}_k)\bigr|, \qquad \text{stored as } \mathrm{clamp}(4\sigma,\,0,\,1), \tag{5} $$
+<p>followed by the same Gaussian smoothing. The textbook alternative, $\mathrm{Var}[Y] = E[Y^2] - E[Y]^2$, is ill-conditioned in 8-bit storage. A local standard deviation of 0.03, for example, is a variance of 0.0009, less than a quarter of one quantisation step ($1/255 \approx 0.0039$), so the difference of the two stored terms would be mostly rounding error. The MAD is computed directly from differences, needs one stored channel, and the ×4 storage scale spreads the useful range ($\sigma \lesssim 0.25$) over the whole byte, a resolution of $1/1020 \approx 0.001$. The final shader divides by 4 again. For Gaussian noise the MAD equals $\sqrt{2/\pi}\,\approx 0.80$ times the standard deviation, a constant factor absorbed into the gain law's target $\sigma^*$.</p>
 
 <h3>4.4&nbsp;&nbsp;Airlight estimation</h3>
 <p>Every sixth frame the smoothed statistics texture is read back with <span class="mono">readPixels</span> (160×90×4 bytes = 57.6&nbsp;kB). A 256-bin histogram of the mean-luminance channel yields its 99.5th percentile $p$. The airlight is then updated as</p>
 $$ \hat A = \max\!\bigl(0.25,\ p\bigr), \qquad A \leftarrow 0.8\,A + 0.2\,\hat A , \tag{6} $$
-<p>initialised directly with $\hat A$ on the first estimate. Using the <i>smoothed mean</i> rather than raw pixels makes the estimate robust to tail-lights, street lamps and reflectors, which occupy few low-resolution texels. The percentile drops the brightest 0.5&nbsp;%, and the floor of 0.25 prevents an almost black frame (no fog, or the camera covered) from producing a tiny $A$ and an exploding inversion. Since $1-0.8^{k}$ reaches 95&nbsp;% at $k = 14$ updates, $A$ adapts in about 80 frames (2.7&nbsp;s). On the benchmark of §7 the tracker settles at $A$ = {{A:light}}, {{A:medium}} and {{A:dense}} for light, medium and dense fog: the denser the fog, the dimmer and more uniform the veil and the lower its upper percentile. The read-back is the only GPU–CPU synchronisation in the frame. At 1/6 duty and 57.6&nbsp;kB its cost is small, although drivers report it as a pipeline stall.</p>
+<p>initialised directly with $\hat A$ on the first estimate. Using the <i>smoothed mean</i> rather than raw pixels makes the estimate less sensitive to tail-lights, street lamps and reflectors, which occupy few low-resolution texels. The percentile drops the brightest 0.5&nbsp;%, and the floor of 0.25 prevents an almost black frame (no fog, or the camera covered) from producing a tiny $A$ and an exploding inversion. Since $1-0.8^{k}$ reaches 95&nbsp;% at $k = 14$ updates, $A$ needs 84 frames (2.8&nbsp;s at 30&nbsp;fps) to adapt to a step change. The read-back is the only GPU–CPU synchronisation in the frame. It forces the GPU to finish pending work, which browsers may report as a pipeline stall; this is why it does not run every frame.</p>
 
 <h3>4.5&nbsp;&nbsp;The final shader</h3>
 <p>A single full-resolution pass turns the accumulator $a$ and the two smoothed statistics textures into the displayed image. The parameters $(\omega, c, \phi, e, \gamma, d_n, \eta, m)$ correspond to the user-facing sliders <i>omega</i>, <i>cgain</i>, <i>flat</i>, <i>expo</i>, <i>gam</i>, <i>dn</i>, <i>edge</i> and <i>mono</i> (Table&nbsp;A1).</p>
@@ -184,274 +195,162 @@ $$ \mathbf{I} = \mathrm{mix}\Bigl(\mathbf{c},\ \tfrac18\textstyle\sum_{\mathbf{y
 <h4>4.5.2&nbsp;&nbsp;Luminance–chroma split</h4>
 <p>Dehazing and contrast operate on luminance only. Colour is carried as a ratio,</p>
 $$ Y = Y(\mathbf{I}), \qquad \boldsymbol{\chi} = \mathrm{clamp}\!\left(\frac{\mathbf{I}}{\max(Y,\,0.02)},\ 0,\ 2\right). \tag{8} $$
-<p>Applying Eq.&nbsp;(2) per channel would amplify chroma noise and colour casts from sodium lamps by the same factor $1/t$ as the signal, while night fog contains little reliable colour beyond lights and signs. The ratio form keeps hue stable under strong luminance gain, and the clamps bound it in near-black pixels.</p>
+<p>Applying Eq.&nbsp;(2) per channel would amplify chroma noise and colour casts by the same factor $1/t$ as the signal. The ratio form keeps hue stable under strong luminance gain, and the clamps bound it in near-black pixels.</p>
 
 <h4>4.5.3&nbsp;&nbsp;Dehazing</h4>
 <p>With $\bar D$ and $\mu$ from Eq.&nbsp;(4) and $\sigma$ from Eq.&nbsp;(5) sampled bilinearly at $\mathbf{x}$,</p>
 $$ t = \mathrm{clamp}\!\left(1 - \omega\,\frac{\bar D}{A},\ 0.12,\ 1\right),\quad J = \frac{Y - A}{t} + A,\quad \mu_J = \frac{\mu - A}{t} + A,\quad \sigma_J = \frac{\sigma}{t}. \tag{9} $$
-<p>Eq.&nbsp;(9) applies the inversion of Eq.&nbsp;(2) to the pixel, to its local mean and to its local deviation. This works because the map is affine for fixed $t$: the detail $J-\mu_J = (Y-\mu)/t$ is amplified by exactly $1/t$, and the base is moved away from $A$. The lower bound $t_0 = 0.12$ limits that amplification to 8.3×.</p>
+<p>Eq.&nbsp;(9) applies the inversion of Eq.&nbsp;(2) to the pixel, to its local mean and to its local deviation. This works because the map is affine for fixed $t$: the detail $J-\mu_J = (Y-\mu)/t$ is amplified by exactly $1/t$, and the base is moved away from $A$. The lower bound $t_0 = 0.12$ limits that amplification to 8.3×. Since $Y$ is normally below $A$, dehazing also <i>darkens</i> the image (Fig.&nbsp;8, step 3); the later stages restore the brightness. Note that $A$ is a scalar luminance, so unlike He et al. the dark channel is not normalised per colour channel.</p>
 
 <h4>4.5.4&nbsp;&nbsp;Dark-region gate</h4>
 <p>In regions with almost no signal, such as the sky above the beam or the far side of a curve, any amplification shows only sensor noise. The gate</p>
 $$ \ell = \mathrm{smoothstep}(0.025,\ 0.12,\ \mu) \tag{10} $$
-<p>fades every subsequent gain and offset to the identity as the local mean drops below 0.12, and disables them below 0.025 (Fig.&nbsp;3b). Near-black regions therefore stay black instead of turning into a field of grain.</p>
+<p>fades out the contrast gain and the brightness flattening of §4.5.5 as the local mean drops below 0.12, and switches them off below 0.025. It does not affect the dehazing before it or the exposure and gamma after it (Fig.&nbsp;5b).</p>
 
 <h4>4.5.5&nbsp;&nbsp;Adaptive contrast gain and brightness flattening</h4>
-<p>Dehazing alone restores contrast in proportion to $1/t$. In dense fog, however, a lot of the remaining low contrast comes from the dim, flat illumination, not the veil. We therefore apply a second, local gain that drives the dehazed local deviation towards a target $\sigma^* = 0.075$:</p>
+<p>Dehazing raises contrast by $1/t$, but where the signal is weak this can still leave little visible detail. A second, local gain drives the dehazed local deviation towards a target $\sigma^* = 0.075$:</p>
 $$ g = \mathrm{mix}\!\left(1,\ \mathrm{clamp}\!\left(\frac{\sigma^*}{\sigma_J+\epsilon},\ 1,\ c\right),\ \ell\right), \qquad \epsilon = 0.004 . \tag{11} $$
-<p>Regions that already have contrast ($\sigma_J \ge \sigma^*$) are left alone ($g=1$), and flat regions are boosted up to the ceiling $c$ (<i>cgain</i>, Fig.&nbsp;3a). Separately, the local mean is pulled towards a mid-grey of 0.42 so that the dim distance and the bright foreground share the display's range. The output luminance is</p>
+<p>Regions that already have contrast ($\sigma_J \ge \sigma^*$) are left alone ($g=1$), and flat regions are boosted up to the ceiling $c$ (<i>cgain</i>, Fig.&nbsp;5a). Separately, the local mean is pulled towards a mid-grey of 0.42 so that the dim distance and the bright foreground share the display's range. The output luminance is</p>
 $$ \mu_o = \mathrm{mix}\bigl(\mu_J,\ 0.42,\ \phi\,\ell\bigr), \qquad Y_o = \mu_o + (J - \mu_J)\,g = \mu_o + \frac{g}{t}\,(Y - \mu). \tag{12} $$
-<p>The rightmost form shows the whole effect: the local base becomes $\mu_o$, and the local detail $Y-\mu$ is multiplied by $g/t$, up to $c/t_0 = 41.7$ for the Dense preset. This is a two-scale (base and detail) decomposition, like many tone-mapping operators. It is computed without any edge-aware filter, because the large smoothing radius of $\mu$ is tolerable in fog, where scene contrast is low anyway. Halos appear around very bright sources such as the near lane marking (Fig.&nbsp;2f), which reduce $g$ in their neighbourhood. §7 shows the cost of the high detail gain in flat regions: the gain cannot tell texture from noise.</p>
+<p>The rightmost form shows the whole effect: the local base becomes $\mu_o$, and the local detail $Y-\mu$ is multiplied by $g/t$, up to $c/t_0 = 41.7$ for the Dense preset. This is a two-scale (base and detail) decomposition, like many tone-mapping operators. The base $\mu$ is a plain Gaussian, not an edge-aware filter, so dark halos appear around very bright objects, such as the near centre-line dash at the bottom of Fig.&nbsp;8 (steps 5 and 6). The gain also cannot tell texture from noise: in a flat region $\sigma_J$ is small, $g$ rises to its ceiling $c$, and whatever grain is present is amplified by up to $c/t$.</p>
 
 <h4>4.5.6&nbsp;&nbsp;Colour restoration and tone</h4>
 $$ \mathbf{K} = Y_o\ \mathrm{mix}\bigl(\mathbf{1},\ \boldsymbol\chi,\ 0.45\,(1-m)\bigr), \qquad \mathbf{K} \leftarrow \mathrm{clamp}(e\,\mathbf{K},\,0,\,1)^{\gamma}. \tag{13} $$
-<p>Chroma is restored at 45&nbsp;% strength, a deliberate desaturation: night colour is unreliable, and full-strength chroma ratios amplify noise. $m=1$ gives a monochrome image. The exposure $e$ and gamma $\gamma$ form a simple display curve (Fig.&nbsp;3c). Because of the 45&nbsp;% chroma the <i>Off</i> preset is not a bit-exact passthrough: it shows $Y\,(0.55 + 0.45\,\boldsymbol\chi)$, the input with reduced saturation.</p>
+<p>Chroma is restored at 45&nbsp;% strength, a deliberate desaturation that limits visible chroma noise. $m=1$ gives a monochrome image. The exposure $e$ and gamma $\gamma$ form a simple display curve (Fig.&nbsp;5c). Because of the 45&nbsp;% chroma the <i>Off</i> preset is not a bit-exact passthrough: it shows $Y\,(0.55 + 0.45\,\boldsymbol\chi)$, the input with reduced saturation.</p>
 
 <h4>4.5.7&nbsp;&nbsp;Lane highlight</h4>
 <p>When $\eta = $ <i>edge</i> $> 0$, a Sobel operator on the luminance of the accumulator, sampled at ±1.5-texel offsets (bilinear taps, which also pre-smooth), gives a gradient magnitude $\lVert\nabla Y\rVert$. It is scaled by the local gain and blended toward amber:</p>
 $$ s = \mathrm{smoothstep}\bigl(0.16,\,0.45,\ g\,\lVert\nabla Y\rVert\bigr)\,\ell, \qquad \mathbf{K} \leftarrow \mathrm{mix}\bigl(\mathbf{K},\ (1, 0.82, 0.15),\ s\,\eta\bigr). \tag{14} $$
-<p>Multiplying by $g$ makes the threshold apply to <i>displayed</i> contrast, so faint lane edges that the gain will make visible are highlighted. §7 shows that the same multiplication also lifts amplified noise over the threshold.</p>
+<p>Multiplying by $g$ makes the threshold apply to <i>displayed</i> contrast, so faint lane edges that the gain will make visible are highlighted. The same multiplication also lifts amplified noise over the threshold, which appears as amber speckle in step 7 of Fig.&nbsp;8. The operator marks any strong edge; it is not a lane detector.</p>
 
 <h4>4.5.8&nbsp;&nbsp;Compare mode</h4>
-<p>For $x &lt; x_s$ the shader outputs the raw uploaded frame instead, and it draws a white line 1.5 CSS pixels wide at the split $x_s$, which the user drags. The line width is converted from CSS pixels using the canvas's current display scale.</p>
+<p>For $x &lt; x_s$ the shader outputs the raw uploaded frame instead, and it draws a white line about 3 CSS pixels wide at the split $x_s$, which the user drags.</p>
 
 <figure>
-<img src="{{fig:maps}}">
-<figcaption><b>Figure 2.</b> Intermediate quantities read back from the GPU while the real application processed the dense-fog benchmark sequence (V&nbsp;=&nbsp;30&nbsp;m, Dense preset). (a) The temporal accumulator. (b, c) The block dark channel and local mean at ⅛ resolution after Gaussian smoothing: the headlight veil dominates both. (d) The local MAD: only the near lane markings and the dash carry real contrast. (e) The transmission estimate from Eq.&nbsp;(9) with the tracked airlight: lowest where the veil is strongest. (f) The contrast gain from Eq.&nbsp;(11): saturated at $c = 5$ almost everywhere, except next to high-contrast markings and in the dark corners, where the gate $\ell$ switches it off.</figcaption>
+<img src="{{fig:curves}}" style="width:100%;margin:0 auto">
+<figcaption><b>Figure 5.</b> The transfer functions, plotted directly from the formulas with the preset constants. (a) Contrast gain for the four gain ceilings $c$ in use. (b) Dark-region gate. (c) Tone curves. (d) Theoretical standard-deviation factor $\sqrt{(1-n_r)/(1+n_r)}$ of the temporal filter for independent noise.</figcaption>
+</figure>
+<figure>
+<img src="{{fig:maps}}" style="width:100%;margin:0 auto">
+<figcaption><b>Figure 6.</b> Intermediate quantities for the scene of Fig.&nbsp;2b with the Dense fog preset. (a–d) are read back from the GPU. (e) and (f) exist only inside the final shader, so they are re-evaluated here from (b–d) and the tracked airlight with Eqs.&nbsp;(9)–(11). The dark channel and mean are almost identical because the scene is nearly grey. The transmission is lowest on the bright near road, although that is where the fog path is shortest; §7.2 discusses this. The gain is at its ceiling in every flat region and drops at the lane markings.</figcaption>
 </figure>
 
+<h2>5&nbsp;&nbsp;Walk-through: what each stage does</h2>
+<p>Figure&nbsp;8 switches the stages on one at a time in the real app, ending at the Dense fog preset. Steps 1 and 2 reduce grain. Step 3 subtracts the estimated veil: the image darkens, and the sign, posts, car and pedestrian separate from the background. Step 4 amplifies local detail where contrast is low, so objects become clearer and so does the remaining grain. Step 5 moves the local mean towards mid-grey, which makes the dark distance and the bright foreground visible together. Step 6 applies the display curve. Step 7 shows the Lane assist preset, which adds the edge highlight. Figure&nbsp;7 follows the same steps along a single image row.</p>
 <figure>
-<img src="{{fig:curves}}">
-<figcaption><b>Figure 3.</b> Transfer functions. (a) The contrast-gain law of Eq.&nbsp;(11) for the gain ceilings used by the presets. (b) The dark-region gate of Eq.&nbsp;(10). (c) Display curves $\mathrm{clamp}(eY)^\gamma$ of the presets. (d) The temporal EMA: noise standard-deviation factor $\sqrt{(1-n_r)/(1+n_r)}$ (solid) and frames to 95&nbsp;% settling (dashed). Dotted verticals mark $n_r$ = 0.3, 0.4 and 0.6.</figcaption>
+<img src="{{fig:profile}}" style="width:100%;margin:0 auto">
+<figcaption><b>Figure 7.</b> Luminance along one image row through the car and the pedestrian (blue line in the strip), averaged over 9 rows so that structure is visible above the grain. Denoised input (grey), after dehazing (blue), after the contrast gain (violet) and final output (amber). Dehazing lowers the whole curve; the contrast gain deepens the dips at the objects; flattening and tone mapping lift the curve to mid-grey.</figcaption>
 </figure>
-
-<h2>5&nbsp;&nbsp;Cartoon mode: structure-adaptive abstraction</h2>
-<p>The enhancement pipeline makes the scene <i>visible</i>, but in dense fog the result is still a noisy, low-information image. Cartoon mode explores the opposite trade-off: remove everything except large, coherent structure, and draw that structure as boldly as possible. When the mode is on, the final shader of §4.5 renders into an offscreen buffer (with the lane highlight disabled) instead of the screen. Six further passes then run at half resolution ($\lceil W/2\rceil\times\lceil H/2\rceil$), followed by one full-resolution composite. Figure&nbsp;4 shows real intermediate buffers.</p>
-
-<h3>5.1&nbsp;&nbsp;Edge-tangent flow from an 8-bit structure tensor</h3>
-<p>A Sobel operator gives the gradient $\mathbf{g}$ of the half-resolution luminance. The structure tensor $\mathbf{T} = \mathbf{g}\mathbf{g}^\top$ has entries $E = g_x^2$, $F = g_xg_y$, $G = g_y^2$ [24]. Stored naively in 8 bits these vanish for the weak gradients typical of fog ($|\mathbf g| = 0.05$ gives $E = 0.0025$, less than one code value). We therefore store a re-scaled vector</p>
-$$ \mathbf{u} = \frac{\mathbf{g}}{\lVert\mathbf g\rVert}\,\sqrt{\mathrm{clamp}(4\lVert\mathbf g\rVert,\,0,\,1)}, \qquad (E,F,G) = \bigl(u_x^2,\ \tfrac12 u_xu_y + \tfrac12,\ u_y^2\bigr), \tag{15} $$
-<p>so the tensor's trace grows <i>linearly</i> with edge strength and keeps 8-bit resolution, while its eigenvectors are unchanged. After one horizontal-plus-vertical Gaussian pass, the major eigenvector</p>
-$$ \lambda_1 = \tfrac12\Bigl(E + G + \sqrt{(E-G)^2 + 4F^2}\Bigr), \qquad \mathbf{n} = \frac{(\lambda_1 - G,\ F)}{\lVert(\lambda_1 - G,\ F)\rVert}, \qquad \mathbf{t} = \mathbf{n}^{\perp} \tag{16} $$
-<p>gives the local gradient direction $\mathbf n$ and the edge tangent $\mathbf t$, with $\mathbf n = (1,0)$ or $(0,1)$ where the tensor is degenerate. Unlike averaging gradient vectors, averaging the tensor does not cancel opposite gradients on the two sides of a thin line, so a lane marking yields a clean, consistent normal across its whole width.</p>
-
-<h3>5.2&nbsp;&nbsp;Flow-aligned bilateral filtering</h3>
-<p>Following [15], a separable bilateral filter [12] is applied first <i>across</i> the edge (along $\mathbf n$, 11 taps, unit spacing, $\sigma_s = 2$) and then <i>along</i> it (along $\mathbf t$, 11 taps, spacing 1.5, $\sigma_s = 4$):</p>
-$$ \mathbf{c}'(\mathbf x) = \frac{\sum_{k=-5}^{5} w_s(k)\, w_r(k)\ \mathbf{c}(\mathbf x + k h\,\mathbf d)}{\sum_k w_s(k)\,w_r(k)}, \quad w_s = e^{-\frac{(kh)^2}{2\sigma_s^2}}, \quad w_r = e^{-\frac{\lVert\mathbf c(\mathbf x + kh\mathbf d) - \mathbf c(\mathbf x)\rVert^2}{2\sigma_r^2}}, \tag{17} $$
-<p>with $\sigma_r = 0.03 + 0.22\,a$ set by the <i>smoothing</i> slider $a$. Three iterations (six passes) flatten texture and noise into near-constant regions while keeping edges sharp. Because the along-edge pass smooths parallel to the edge, it also straightens ragged edges: the lane borders in Fig.&nbsp;4c are cleaner than in the input.</p>
-
-<h3>5.3&nbsp;&nbsp;Outlines: flow-based difference of Gaussians</h3>
-<p>Along the normal direction, a 1-D difference of Gaussians [13,&nbsp;14] with $\sigma_e = 1$ and $\sigma_r = 1.6$ (the classic 1:1.6 ratio approximating a Laplacian of Gaussian) is evaluated on the smoothed luminance:</p>
-$$ \Delta(\mathbf x) = \sum_{k=-5}^{5} \bigl(G_{\sigma_e}(k) - G_{\sigma_r}(k)\bigr)\, L(\mathbf x + k\,\mathbf n), \tag{18} $$
-<p>with each Gaussian normalised over the 11 taps. It is stored as $3\Delta + \tfrac12$. The response is then integrated <i>along the flow</i> [14,&nbsp;18]: starting at $\mathbf x$, eight unit steps are taken in each direction, re-reading the tangent at every step and flipping it if needed to keep a consistent orientation. Samples are accumulated with Gaussian weights ($\sigma_m = 3$):</p>
-$$ \bar\Delta(\mathbf x) = \frac{\Delta(\mathbf x) + \sum_{s=\pm1}\sum_{i=1}^{8} e^{-i^2/18}\,\Delta(\mathbf p_{s,i})}{1 + 2\sum_{i=1}^{8} e^{-i^2/18}}, \qquad \mathbf p_{s,i} = \mathbf p_{s,i-1} + s\,\mathbf t(\mathbf p_{s,i-1}). \tag{19} $$
-<p>This line integral joins broken edge fragments into long strokes, and it removes isolated responses that do not lie on a coherent curve, which is most of the remaining noise. Ink is drawn where the integrated DoG is clearly negative, a soft version of the XDoG threshold [16]:</p>
-$$ k = 1 - \mathrm{smoothstep}(-0.025,\ -0.006,\ \bar\Delta). \tag{20} $$
-
-<h3>5.4&nbsp;&nbsp;Lane paint: a two-scale bright-ridge detector</h3>
-<p>Lane markings are thin bright stripes. A pixel lies on such a ridge if it is brighter than the image on <i>both</i> sides along the normal:</p>
-$$ r(\mathbf x) = \max_{w\in\{2.5,\ 6\}}\ \min\bigl(L(\mathbf x) - L(\mathbf x + w\mathbf n),\ L(\mathbf x) - L(\mathbf x - w\mathbf n)\bigr). \tag{21} $$
-<p>A step edge fails this test because one side is brighter. Two widths cover both the wide near markings and the thin far ones under perspective. $r$ is stored as $2r$ and integrated along the flow together with the DoG (Eq.&nbsp;19), which turns the dashed or noisy detections into continuous strokes. Paint is applied as $\ell_p = \mathrm{smoothstep}(0.03, 0.08, \bar r)$, coloured amber $(1, 0.85, 0.2)$ and scaled by the <i>edge</i> parameter.</p>
-
-<h3>5.5&nbsp;&nbsp;Cel shading and composite</h3>
-<p>The smoothed half-resolution colour is upsampled bilinearly and its luminance is quantised into $n$ soft bands:</p>
-$$ L_q = \frac{\lfloor nL\rfloor + \mathrm{smoothstep}\bigl(0.3,\,0.7,\ \mathrm{fract}(nL)\bigr)}{n}, \qquad \mathbf K = L_q\,\mathrm{mix}\bigl(\mathbf 1,\ \boldsymbol\chi,\ 0.85\,(1-m)\bigr), \tag{22} $$
-<p>with $n = 5$ by default. The smooth step between bands avoids the flicker that a hard quantiser produces when noise moves a value back and forth across a boundary. The ink of Eq.&nbsp;(20) is blended toward near-black by the <i>outline strength</i>, and lane paint is blended on top. Compare mode works as in §4.5.8.</p>
-
 <figure>
-<img src="{{fig:toon}}">
-<figcaption><b>Figure 4.</b> Cartoon-mode buffers read back from the GPU (dense fog, V&nbsp;=&nbsp;30&nbsp;m). (a) The dehazed image entering the stage. (b) The orientation of the smoothed structure tensor (hue), with brightness showing coherence × strength. The noise in flat regions has random orientation, while the lane borders and posts form coherent bands. (c) After three across/along bilateral iterations, noise is gone and the edges are straightened. (d) The 1-D DoG across the edge (red positive, blue negative). (e) The same after the line integral along the flow (Eq.&nbsp;19): continuous strokes with no isolated responses. (f) The two-scale ridge response of Eq.&nbsp;(21) isolates the lane paint from all other edges.</figcaption>
+<img src="{{fig:stages}}" style="width:100%;margin:0 auto">
+<figcaption><b>Figure 8.</b> Output of the app as stages are enabled cumulatively (steps 1–6 use the Dense fog constants), plus the Lane assist preset. The grain in steps 4–7 and the amber speckle in step 7 are amplified input noise, a known weakness (§7.2). The dark halo around the bottom centre-line dash is caused by the Gaussian base layer.</figcaption>
+</figure>
+<p>The presets are different settings of the same pipeline (Table&nbsp;A1). Light fog uses mild dehazing and a low gain ceiling. Dense fog uses strong dehazing and a high ceiling. Night boost relies mostly on flattening and exposure, with little dehazing. Figure&nbsp;9 compares them.</p>
+<figure>
+<img src="{{fig:presets}}" style="width:100%;margin:0 auto">
+<figcaption><b>Figure 9.</b> Three presets on the same input. Lane assist is shown in Fig.&nbsp;8.</figcaption>
 </figure>
 
 <h2>6&nbsp;&nbsp;Implementation</h2>
 <h3>6.1&nbsp;&nbsp;Precision and storage</h3>
-<p>Fragment shaders request <span class="mono">highp</span> where <span class="mono">GL_FRAGMENT_PRECISION_HIGH</span> is defined and fall back to <span class="mono">mediump</span>. Every stored quantity has a mapping into $[0,1]$ chosen for 8-bit resolution:</p>
-<ul>
-<li>MAD ×4: resolution 0.001.</li>
-<li>Structure tensor with the √-magnitude vector of Eq.&nbsp;(15), and $F$ offset by ½.</li>
-<li>DoG ×3 + ½: range ±0.167.</li>
-<li>Ridge ×2: range [0, 0.5].</li>
-</ul>
-<p>The temporal accumulator itself is 8-bit, so every update of Eq.&nbsp;(3) is rounded. A difference of $\delta$ code values between frame and accumulator moves the accumulator only if $(1-n_r)\,\delta \ge \tfrac12$. For $n_r = 0.4$ every one-code change is tracked. For $n_r = 0.6$ the accumulator can settle up to one code value (0.4&nbsp;%) away from the true average, a negligible bias that sensor noise dithers away in practice. All textures use <span class="mono">LINEAR</span> filtering and <span class="mono">CLAMP_TO_EDGE</span>, which WebGL&nbsp;1 requires for non-power-of-two textures. The GPU holds about 25&nbsp;MB: the camera texture, two full-resolution accumulators, the offscreen enhancement target, six half-resolution and four ⅛-resolution targets. On <span class="mono">webglcontextlost</span> the page reloads.</p>
-
-<h3>6.2&nbsp;&nbsp;Cost model</h3>
-<p>Fragment shaders here are bound by texture-fetch bandwidth, so we count fetches per frame (Table&nbsp;1). The base pipeline needs 13.2 million fetches per 1280×720 frame, about 400 million per second at 30&nbsp;fps. That is a small fraction of the multi-gigatexel-per-second fill rate of current phone GPUs. Lane assist adds a Sobel stencil ({{model:lane}}× the base), and Cartoon mode is {{model:toon}}× the base, dominated by the six bilateral passes. The model predicts relative frame time well. In a software-rendered headless browser (SwiftShader, CPU only; §7.6), the measured frame-rate ratios are {{ratio:lane}}× (Lane) and {{ratio:toon}}× (Cartoon), against the predicted {{model:lane}}× and {{model:toon}}×.</p>
-<p class="tcap"><b>Table 1.</b> Texture fetches per frame at the 1280×720 processing cap (M = millions). Light, Dense and Night share the base cost; Lane assist adds the Sobel stencil, and Cartoon adds the abstraction passes.</p>
+<p>Shaders use <span class="mono">highp</span> floats where the device supports them and <span class="mono">mediump</span> otherwise. Values are rounded to 8 bits only when written to a texture. The accumulator is one of those textures, so each update of Eq.&nbsp;(3) is rounded: a difference of $\delta$ code values moves it only if $(1-n_r)\,\delta \ge \tfrac12$. For $n_r \le 0.5$, which covers all presets described here, a one-code difference still registers. For higher settings of the slider, up to 0.95, small differences can stall. For a 1920×1080 camera and a 1280×720 processing size, the textures of this pipeline occupy about 16&nbsp;MB (camera frame 8.3, two accumulators 7.4, four ⅛-resolution buffers 0.2). This is a calculation from the texture sizes, not a measurement.</p>
+<h3>6.2&nbsp;&nbsp;Computational cost</h3>
+<p>Table&nbsp;1 counts the texture fetches requested by the shaders, derived from the source code. Most of the cost is in the two full-resolution passes. The wide-area analysis is cheap because it runs on 1/64 of the pixels. The table is an operation count; frame rates on phones have not been measured systematically. The app shows a live frame-rate counter.</p>
+<p class="tcap"><b>Table 1.</b> Texture fetches per 1280×720 frame, in millions, counted from the shader source.</p>
 {{table:cost}}
-
 <h3>6.3&nbsp;&nbsp;Application shell</h3>
-<p>The interface (Fig.&nbsp;5) is a full-screen black canvas with <span class="mono">object-fit: contain</span>. A top bar holds the presets, <i>Compare</i>, <i>Tune</i> (a slider for every parameter), <i>Fullscreen</i> (which also requests <span class="mono">screen.orientation.lock('landscape')</span>), a photo test entry and an FPS counter. Tapping the picture hides or shows the controls, and dragging near the split line moves it. Safe-area insets keep the controls clear of notches. A Screen Wake Lock [23] is requested on start and re-acquired on <span class="mono">visibilitychange</span>, since the operating system releases it whenever the page is hidden. Settings are stored in <span class="mono">localStorage</span> inside <span class="mono">try/catch</span>, which throws in some private-browsing modes. The page performs no network requests after loading. The entire processing chain is client-side, so the privacy guarantee is structural rather than a policy.</p>
-
+<p>The interface (Fig.&nbsp;10) has preset buttons, a draggable raw/processed comparison, a panel with a slider for every parameter, full-screen mode and a photo input for testing. Tapping the picture hides the controls. A Screen Wake Lock [15] keeps the display on and is requested again when the page becomes visible. Settings are stored in the browser's <span class="mono">localStorage</span>.</p>
 <figure>
-<div class="row">
-  <div style="flex:0 0 22%"><img src="{{fig:ui_start}}" style="border:0.5pt solid #ccc;border-radius:6pt"></div>
-  <div style="flex:1;display:flex;flex-direction:column;gap:6pt">
-    <img src="{{fig:ui_compare}}" style="border:0.5pt solid #ccc;border-radius:6pt">
-    <img src="{{fig:ui_tune}}" style="border:0.5pt solid #ccc;border-radius:6pt">
-  </div>
-</div>
-<figcaption><b>Figure 5.</b> The application at phone size. Left: the start screen with the safety note, which also shows the camera start button, photo test entry, author credit and source link. Right, top: compare mode (raw frame left of the split, Dense preset right) on a single medium-fog frame. Without the temporal filter's help, the grain of the single photo is visible on the right. Right, bottom: the Tune panel, with one slider per parameter.</figcaption>
+<div class="row"><div style="flex:0 0 22%"><img src="{{fig:ui_start}}"></div><div style="flex:1;display:flex;flex-direction:column;gap:6pt"><img src="{{fig:ui_compare}}"><img src="{{fig:ui_tune}}"></div></div>
+<figcaption><b>Figure 10.</b> The app at phone size. Left: start screen with the safety note. Right: comparison mode (raw frame left of the line, Dense fog preset right) and the parameter panel. These use a single still frame, so the temporal filter cannot reduce its noise.</figcaption>
 </figure>
 
-<h2>7&nbsp;&nbsp;Evaluation</h2>
-<h3>7.1&nbsp;&nbsp;A synthetic night-fog benchmark</h3>
-<p>Public foggy-driving datasets [10,&nbsp;11] are mostly daytime and do not include a pixel-aligned fog-free reference at night, so we built a small benchmark with known ground truth. The generator (<span class="mono">paper/src/gen_scene.py</span>) renders a 1280×720 dashboard view of a two-lane road (left-hand traffic) at night:</p>
-<ul>
-<li><b>Scene:</b> retro-reflective lane paint (solid edge lines, a 3&nbsp;m/6&nbsp;m dashed centre line), delineator posts with reflectors every 20&nbsp;m, a green direction sign at 26&nbsp;m, a car with emissive tail lights at 34&nbsp;m, and a pedestrian in dark clothing on the shoulder at 22&nbsp;m. The pedestrian is a deliberately hard target.</li>
-<li><b>Lighting:</b> only the car's low-beam headlights, with inverse-square fall-off and a horizontal cut-off, plus a faint ambient term.</li>
-<li><b>Fog:</b> visibility $V \in \{150, 60, 30\}$&nbsp;m (light, medium, dense). Reflected light is attenuated by the two-way factor $t^2$, and emissive light by $t$. A non-uniform back-scatter veil $A_0\,b(\mathbf x)\,(1-t)$ follows the beam shape, and a glow halo surrounds the tail lights.</li>
-<li><b>Sensor:</b> lens blur, Poisson–Gaussian noise, a camera tone curve and 8-bit quantisation.</li>
-</ul>
-<p>Twelve independent noise realisations per fog level are played to the application as a static-camera video. The <i>fog-free reference</i> uses the same lights and tone curve, without fog or noise. The generator also writes per-pixel depth and evaluation masks (Fig.&nbsp;6).</p>
-<p>The benchmark is deliberately adversarial for a global-airlight method: its veil is not uniform, and the noise is applied before any denoising, whereas a phone's image signal processor would denoise first. Absolute numbers should therefore be read as a stress test; the relative behaviour of the methods is the point.</p>
-
+<h2>7&nbsp;&nbsp;Discussion</h2>
+<h3>7.1&nbsp;&nbsp;A physical limit</h3>
+<p>For an object lit only by the observer's headlights, a simple model of the light returned to the camera is</p>
+$$ \Delta L(d) \;\propto\; \frac{\rho\,E_0}{d^2}\, e^{-2\beta d}, \tag{15} $$
+<p>where $\rho$ is the object's reflectance and $E_0$ the headlight intensity. The factor $e^{-2\beta d}$ is the round trip through the fog. With $\beta = 3.912/V$ and $V = 30$&nbsp;m, it evaluates to 0.074 at 10&nbsp;m, 0.0054 at 20&nbsp;m and 0.0004 at 30&nbsp;m. Once this signal falls below the sensor noise and the 8-bit step of the video, no later processing can recover it. Enhancement can make weak contrast easier to see, but it can't add information the camera did not record. Figure&nbsp;11 illustrates this: objects that are visible at $V = 60$&nbsp;m stay hidden at $V = 30$&nbsp;m.</p>
 <figure>
-<img src="{{fig:bench}}">
-<figcaption><b>Figure 6.</b> The synthetic benchmark. (a) The fog-free reference with the three objects of interest. (b) Depth (log scale; sky at 1&nbsp;km). (c–e) Single noisy camera frames at the three fog densities: in dense fog the sign, car and pedestrian are essentially invisible. (f) Evaluation masks: lane paint and the 5–10&nbsp;px road ring beside it, per depth band (5–15, 15–35, 35–80&nbsp;m); pedestrian and its surround; car; and the flat road patch used for noise.</figcaption>
+<img src="{{fig:limit}}" style="width:100%;margin:0 auto">
+<figcaption><b>Figure 11.</b> The denser version of the scene (Fig.&nbsp;2c) with the Dense fog preset. Nearby lane borders and posts become clearer, and the pedestrian is barely discernible. The car, further away, does not reappear.</figcaption>
 </figure>
 
-<h3>7.2&nbsp;&nbsp;Methods compared</h3>
-<p>We drive the <b>real application</b> in headless Chromium through its own WebGL code (<span class="mono">paper/src/run_app.js</span>), switch through all presets, wait 36 frames for the filters to settle, and capture the canvas at its native 1280×720. A small read-only debug hook (<span class="mono">window.__fog.read</span>) exposes the intermediate framebuffers for Figs.&nbsp;2 and 4. As references we run:</p>
+<h3>7.2&nbsp;&nbsp;Known limitations</h3>
 <ul>
-<li>global histogram equalisation (HE) on luminance;</li>
-<li>CLAHE [17] (OpenCV, clip limit 2, 8×8 tiles) on the L channel of CIELAB;</li>
-<li>the dark channel prior [4], with a 15×15 patch, $\omega = 0.95$, airlight from the brightest 0.1&nbsp;% of the dark channel, guided-filter refinement [5] (radius 30, $\epsilon = 10^{-3}$) and $t_0 = 0.1$.</li>
+<li><b>Gamma-encoded input.</b> The scattering model (Eq.&nbsp;1) holds for linear light. The app applies it directly to the camera's gamma-encoded, tone-mapped video, so $t$ and $J$ are not physically accurate quantities.</li>
+<li><b>Brightness is read as haze.</b> $\bar D$ cannot tell a bright grey surface from a veil. The near road, strongly lit by headlights, therefore receives the <i>lowest</i> transmission (Fig.&nbsp;6e), the opposite of its true value. Here $t$ acts as a local contrast weight and should not be read as a depth cue.</li>
+<li><b>One airlight per frame.</b> The headlight veil is uneven, and a bright foreground can raise the percentile estimate of $A$.</li>
+<li><b>Noise amplification.</b> Flat regions receive the maximum gain, so grain is amplified, and Lane assist can colour it (Fig.&nbsp;8). There is no explicit noise estimate.</li>
+<li><b>Glow and halos.</b> Glow around lamps is not modelled, and the Gaussian base layer produces halos at strong edges.</li>
+<li><b>Motion.</b> Without motion compensation, the temporal filter blurs moving edges. Its mean delay is $n_r/(1-n_r)$ frames, or 0.67 frames for $n_r = 0.40$.</li>
+<li><b>No validation.</b> This report contains no test on recorded fog, no comparison with other methods and no user assessment.</li>
 </ul>
-<p>For a like-for-like comparison of the <i>spatial</i> algorithms, the baselines receive the same temporally filtered input as the Dense preset: the steady state of Eq.&nbsp;(3) with $n_r = 0.4$ over the same noise sequence. "Input, single frame" is one raw camera frame.</p>
+<div class="note"><p><b>Safety.</b> Fog Vision is an experiment, intended for a passenger or a dashboard-mounted phone. The driver should not hold or watch the screen. It can hide things as well as reveal them, and it must not be relied on to detect obstacles or to decide how fast to drive.</p></div>
+<h3>7.3&nbsp;&nbsp;Questions for reviewers</h3>
+<ol>
+<li>Is the mean-based dark channel (Eq.&nbsp;4) a reasonable substitute for the min-filter, or would a cheap low-resolution min-filter with smoothing behave better?</li>
+<li>Should the scattering-model steps work in approximately linear light, given that the camera's tone curve is unknown?</li>
+<li>What is a suitable low-cost model for a headlight veil: a local airlight from the ⅛-resolution statistics, or a fixed spatial prior?</li>
+<li>What is a robust way to estimate noise from 8-bit, already-processed phone video, in order to limit the contrast gain?</li>
+<li>Which recorded night-fog driving data would be suitable for a fair evaluation?</li>
+</ol>
 
-<h3>7.3&nbsp;&nbsp;Metrics</h3>
-<p>All metrics use the Rec.&nbsp;601 luminance $Y$ of the output.</p>
-<ul>
-<li><b>Lane CNR</b> (contrast-to-noise ratio): $(\bar Y_{\text{lane}} - \bar Y_{\text{road}})/\mathrm{std}(Y_{\text{road}})$, where the road is a ring 5–10&nbsp;px from the paint, per depth band. It rewards markings that stand out from their surroundings relative to the clutter there.</li>
-<li><b>Pedestrian and car CNR:</b> the same, against a ring around the object (absolute value, since a silhouette may be darker than its background).</li>
-<li><b>Noise σ:</b> the standard deviation of $Y - G_4 * Y$ (a high-pass residual) on a flat road patch and on the sky.</li>
-<li><b>Edge P/R/F1:</b> precision, recall and F1 of edges (Sobel magnitude of the σ&nbsp;=&nbsp;1-smoothed luminance > 0.03), against the edges of the fog-free reference with 2-pixel tolerance, below the horizon. Recall measures structure revealed; precision penalises false edges such as amplified noise and halos.</li>
-</ul>
+<h2>8&nbsp;&nbsp;Future work</h2>
+<p>The first priority is evaluation on real footage: recorded night-fog video, comparison with established methods, and frame-rate measurements on a range of phones. Existing adverse-weather data such as Foggy Cityscapes [16] and ACDC [17] could be a starting point, although neither targets the headlight-lit night fog considered here. On the algorithm side, the most direct improvements are a noise-aware limit on the gain, a spatially varying airlight, and a temporal weight that drops where the image changes.</p>
 
-<h3>7.4&nbsp;&nbsp;Results</h3>
-<p class="tcap"><b>Table 2.</b> Medium fog (V&nbsp;=&nbsp;60&nbsp;m). Bold marks the best value in each column among the processed methods, excluding the single-frame input and the reference. Light-fog results are in Table&nbsp;A2.</p>
-{{table:medium}}
-<p class="tcap"><b>Table 3.</b> Dense fog (V&nbsp;=&nbsp;30&nbsp;m).</p>
-{{table:dense}}
-
-<figure>
-<img src="{{fig:compare_medium}}">
-<figcaption><b>Figure 8.</b> Medium fog (V&nbsp;=&nbsp;60&nbsp;m). Insets enlarge the strip containing the sign, the car and the pedestrian 3×. CLAHE lifts the veil and, modestly, the objects. The dark channel prior darkens the scene: under a headlight veil its global airlight is too high for the dark foreground. Fog Vision's Dense and Night presets reveal the sign, car, posts and pedestrian, together with strong grain. Lane assist adds amber edges and amber noise. Cartoon gives the cleanest lanes but merges the pedestrian into the background.</figcaption>
-</figure>
-
-<figure>
-<img src="{{fig:compare_dense}}">
-<figcaption><b>Figure 9.</b> Dense fog (V&nbsp;=&nbsp;30&nbsp;m). Beyond about 20&nbsp;m the reflected signal is below the noise for every method (§8.1). The gains are confined to the near field: lane edges, the first posts and the pedestrian's faint silhouette.</figcaption>
-</figure>
-
-<figure>
-<img src="{{fig:metrics}}">
-<figcaption><b>Figure 7.</b> The main metrics across fog levels. The dotted lines in (a) and (c) show the fog-free reference. In dense fog, lane contrast beyond 15&nbsp;m is gone for every method (see §8.1). Fog Vision's Dense and Night presets lead pedestrian CNR at every level, but they amplify flat-region noise. Cartoon mode has the lowest sky noise and the best edge F1 of Fog Vision's presets (the dark channel prior is higher still), but it gives up pedestrian contrast.</figcaption>
-</figure>
-
-<p><b>Temporal filter.</b> The temporally filtered input has {{light:noiseRatio}}×, {{medium:noiseRatio}}× and {{dense:noiseRatio}}× the high-pass noise of a single frame (light, medium, dense). This agrees with the predicted $\sqrt{(1-0.4)/(1+0.4)} = 0.65$ for independent noise; the small excess comes from the spatially correlated component (lens blur) and 8-bit rounding.</p>
-<p><b>Obstacle conspicuity.</b> The design goal of the contrast stage is to make near-field obstacles stand out, and that is where it is strongest. In medium fog the dark-clothed pedestrian at 22&nbsp;m has CNR {{medium:inT:ped_cnr}} in the input, {{medium:clahe:ped_cnr}} with CLAHE and {{medium:dcp:ped_cnr}} with the dark channel prior, against {{medium:fvd:ped_cnr}} (Dense) and {{medium:fvn:ped_cnr}} (Night boost). In dense fog the corresponding values are {{dense:inT:ped_cnr}} (input), {{dense:dcp:ped_cnr}} (DCP), {{dense:fvd:ped_cnr}} (Dense) and {{dense:fvn:ped_cnr}} (Night). The gain law boosts exactly the low-contrast, mid-brightness regions where such silhouettes appear against the veil. Visually (Fig.&nbsp;8), the sign, the car and the posts are clearly recovered at V&nbsp;=&nbsp;60&nbsp;m.</p>
-<p><b>Lane contrast.</b> The dark channel prior is the strongest lane enhancer in light and dense fog. In the near band it reaches {{light:dcp:lane_cnr_near}} and {{dense:dcp:lane_cnr_near}}, against at most {{light:fvd:lane_cnr_near}} and {{dense:fvlane:lane_cnr_near}} for Fog Vision. Its transmission map, refined at full resolution, preserves the marking/road difference without boosting the road's own noise. In medium fog the Fog Vision presets are on par or slightly ahead: {{medium:fvlane:lane_cnr_near}} for Lane assist vs {{medium:dcp:lane_cnr_near}} near, and {{medium:fvd:lane_cnr_mid}}–{{medium:fvlane:lane_cnr_mid}} for Dense, Night and Lane assist vs {{medium:dcp:lane_cnr_mid}} in the 15–35&nbsp;m band. Cartoon mode reaches {{medium:fvc:lane_cnr_mid}} there, mostly because it makes the road almost perfectly flat; CNR is unstable when its denominator approaches zero, so this number overstates the visual difference.</p>
-<p><b>The cost: noise.</b> The contrast gain cannot tell texture from noise. In the flat veil, $\sigma_J$ is dominated by noise, so the gain saturates at $c$ and multiplies the noise. The Dense and Lane presets raise flat-road noise {{medium:amp:fvd}}× and {{medium:amp:fvlane}}× over their own input in medium fog. Edge <i>precision</i> drops accordingly ({{medium:fvd:edge_p}} for Dense), because noise crosses the edge threshold, while edge <i>recall</i> is the highest of all methods ({{medium:fvd:edge_r}}). In Lane assist, Eq.&nbsp;(14) then paints the amplified noise amber: the yellow speckle visible in Fig.&nbsp;8 over the veil and the road. This is the system's most visible weakness. The dark-region gate cannot suppress it, because the veil is bright, not dark. On a real phone the camera's own denoising lowers the input noise, but the failure mode remains.</p>
-<p><b>Cartoon mode.</b> Abstraction does what it is designed to do: sky noise falls to {{medium:fvc:noise_sky}} (vs {{medium:inT:noise_sky}} in the input), edge precision is the highest among Fog Vision's presets ({{medium:fvc:edge_p}}, against {{medium:dcp:edge_p}} for the dark channel prior), and the lanes become clean continuous strokes. But the bilateral filter and the flow integral also remove <i>weak, compact</i> structures that do not form a coherent edge: the pedestrian's CNR drops to {{medium:fvc:ped_cnr}} in medium and {{dense:fvc:ped_cnr}} in dense fog, below the unprocessed input in medium fog. Cartoon mode is therefore a lane-following aid, not an obstacle view.</p>
-
-
-
-
-
-<h3>7.5&nbsp;&nbsp;Qualitative summary per preset</h3>
-<ul>
-<li><b>Light fog</b> (ω 0.60, c 2.5): mild, low-noise, closest to a natural image. Suitable when visibility exceeds about 100&nbsp;m.</li>
-<li><b>Dense fog</b> (ω 0.88, c 5): the strongest visibility gain for near-field objects, with grain.</li>
-<li><b>Lane assist</b> (monochrome, c 6, amber edges): makes lane borders stand out, but in heavy noise it also highlights speckle. Use it with higher temporal and spatial denoise.</li>
-<li><b>Night boost</b> (ω 0.30, high exposure, γ 0.70, strong flattening): brightens without much dehazing. It has the best pedestrian CNR and moderate noise, and suits dark roads with light fog.</li>
-<li><b>Cartoon</b>: the clearest lane geometry and almost no noise, at the cost of losing weak obstacles.</li>
-</ul>
-
-<h3>7.6&nbsp;&nbsp;Runtime</h3>
-<p>We do not yet have controlled on-device timings. As a lower bound and a check of the cost model, the evaluation browser used SwiftShader, a software rasteriser on the CPU with no GPU. It ran Off at {{fps:off}}&nbsp;fps, Light/Dense/Night at {{fps:light}}/{{fps:dense}}/{{fps:night}}&nbsp;fps, Lane assist at {{fps:lane}}&nbsp;fps and Cartoon at {{fps:toon}}&nbsp;fps, all at 1280×720 (averaged over the three fog levels). Phone GPUs are one to two orders of magnitude faster than SwiftShader for this kind of workload, and the base pipeline is a small fraction of their fill rate (§6.2). For reference, our CPU implementations took {{dcp:s}}&nbsp;s per frame for the dark channel prior and {{clahe:ms}}&nbsp;ms for CLAHE on one desktop core.</p>
-
-<h2>8&nbsp;&nbsp;Discussion, limitations and safety</h2>
-<h3>8.1&nbsp;&nbsp;A physical bound on what any enhancer can show</h3>
-<p>For an object lit by the observer's headlights, the returned signal above the veil scales as</p>
-$$ \Delta L(d) \;\propto\; \frac{\rho\,E_0}{d^2}\, e^{-2\beta d}, \tag{23} $$
-<p>with albedo $\rho$ and headlight intensity $E_0$. The two-way attenuation $e^{-2\beta d} = e^{-7.82\,d/V}$ is brutal. At $V = 30$&nbsp;m it is 0.074 at 10&nbsp;m, 0.0055 at 20&nbsp;m and 0.0004 at 30&nbsp;m. Combined with the inverse-square fall-off, an object at 30&nbsp;m in dense fog returns far less than one 8-bit code value above a veil that itself carries a few code values of noise. No post-processing can recover a signal that was never quantised into the image. The benchmark shows exactly this: in dense fog the car at 34&nbsp;m has no usable contrast for any method (Table&nbsp;3). Visibility enhancement extends the range at which the <i>near</i> scene is legible. It does not see through fog, and the app's text says so.</p>
-
-<h3>8.2&nbsp;&nbsp;Limitations</h3>
-<ul>
-<li><b>Global airlight.</b> One $A$ per frame is a poor model of a headlight veil, which is brightest just ahead and below the horizon. The transmission is therefore underestimated in the bright veil and overestimated in the dark periphery.</li>
-<li><b>Glow.</b> Oncoming headlights and street lamps form halos that the dark channel reads as dense haze, so contrast around them is over-boosted. Night-specific glow removal [7] is not implemented.</li>
-<li><b>Noise amplification</b> (§7.4) is the main visual defect of the stronger presets. The gain law needs a noise floor.</li>
-<li><b>Motion.</b> The temporal filter assumes a static scene. With $n_r = 0.4$ its mean delay is $n_r/(1-n_r) = 0.67$ frames (22&nbsp;ms at 30&nbsp;fps), and fast-moving near-field edges leave a short exponential trail. Higher $n_r$ (Cartoon: 0.6, a 50&nbsp;ms mean delay) trades more trail for less noise.</li>
-<li><b>Abstraction removes weak objects</b> (§7.4).</li>
-<li><b>Synthetic evaluation.</b> The benchmark is a controlled, simplified scene. Real-world evaluation on recorded night-fog video, and user studies of legibility, are needed before any claim about real driving.</li>
-</ul>
-
-<div class="note">
-<p><b>Safety position.</b> Fog Vision is an experimental visibility aid for a passenger or a dashboard-mounted phone, and the driver should not hold or watch the screen. It can make some things more visible and others less visible (Cartoon mode can remove a pedestrian), it adds latency and artefacts, and it cannot see beyond the physical limit of §8.1. It is not a driver-assistance system, has not been validated for road use, and must not be relied upon to detect obstacles.</p>
-</div>
-
-<h2>9&nbsp;&nbsp;Future work</h2>
-<ul>
-<li><b>Noise-aware gain.</b> Estimate the noise level $\hat\sigma_n$ per frame, for example from a low percentile of the MAD map or from frame-to-frame differences of the accumulator. Then cap the gain so that $g\,\hat\sigma_n/t \le \tau$. This keeps the boost on real structure, and it would also stop Lane assist from painting noise.</li>
-<li><b>Spatially varying airlight.</b> Replace $A$ with a heavily blurred local estimate, for example the upper envelope of $\mu$ at ⅛ resolution, to model the headlight veil.</li>
-<li><b>Motion-adaptive temporal filtering.</b> Lower $n_r$ per pixel where the frame differs strongly from the accumulator. This is the classic recursive filter with a motion detector, cheap in one extra fetch.</li>
-<li><b>Obstacle-preserving abstraction.</b> Protect compact regions whose pre-abstraction contrast exceeds the noise floor, or overlay the enhanced image wherever the abstraction deleted significant energy.</li>
-<li><b>Real-data evaluation</b> on recorded night-fog sequences and established adverse-weather datasets [10,&nbsp;11], plus on-device timing across a range of phones.</li>
-</ul>
-
-<h2>10&nbsp;&nbsp;Conclusion</h2>
-<p>We have shown that a full fog-visibility pipeline can run in a web page on the most conservative GPU feature set available: temporal denoising, dark-channel dehazing, adaptive local contrast and an optional structure-adaptive abstraction. Each stage is reformulated for 8-bit storage, the whole chain costs about 13 million texture fetches per 720p frame (48 million with abstraction), and no image ever leaves the phone. On a physically motivated benchmark the system substantially improves the conspicuity of near-field obstacles, and its abstraction mode produces strikingly clean lane geometry. It pays for this with amplified noise, and in Cartoon mode with the loss of weak obstacles. These trade-offs point directly to the next steps: noise-aware gain, a spatially varying veil model and real-world validation. The complete source, the benchmark generator and the scripts that produced every number and figure in this report are available under the MIT licence.</p>
+<h2>9&nbsp;&nbsp;Conclusion</h2>
+<p>Fog Vision combines temporal filtering, a simplified dark-channel dehazing step and adaptive local contrast in a small WebGL&nbsp;1 pipeline that runs in a phone browser. This report has described each step, the constants used, and the reasons for the main design choices. It has also shown where the method departs from the physics and where it fails. Whether it helps on a real foggy road remains to be tested, and expert review of the algorithm is the purpose of this document.</p>
 
 <h2>Acknowledgements</h2>
-<p>The implementation, benchmark and this manuscript were developed with the assistance of Claude (Anthropic), an AI model, under the author's direction.</p>
+<p>The implementation and this manuscript were developed with the assistance of Claude (Anthropic), an AI model, under the author's direction.</p>
 
 <h2>References</h2>
 <ol class="refs">
-<li>H. Koschmieder. Theorie der horizontalen Sichtweite. <i>Beiträge zur Physik der freien Atmosphäre</i>, 12:33–53, 171–181, 1924.</li>
+<li>H. Koschmieder. Theorie der horizontalen Sichtweite. <i>Beiträge zur Physik der freien Atmosphäre</i>, 12:33–53 and 171–181, 1924.</li>
 <li>S. G. Narasimhan and S. K. Nayar. Vision and the atmosphere. <i>International Journal of Computer Vision</i>, 48(3):233–254, 2002.</li>
 <li>S. G. Narasimhan and S. K. Nayar. Contrast restoration of weather degraded images. <i>IEEE Transactions on Pattern Analysis and Machine Intelligence</i>, 25(6):713–724, 2003.</li>
-<li>K. He, J. Sun and X. Tang. Single image haze removal using dark channel prior. In <i>Proc. IEEE CVPR</i>, 2009; extended in <i>IEEE TPAMI</i>, 33(12):2341–2353, 2011.</li>
-<li>K. He, J. Sun and X. Tang. Guided image filtering. In <i>Proc. ECCV</i>, 2010; extended in <i>IEEE TPAMI</i>, 35(6):1397–1409, 2013.</li>
-<li>J.-P. Tarel and N. Hautière. Fast visibility restoration from a single color or gray level image. In <i>Proc. IEEE ICCV</i>, 2009.</li>
-<li>Y. Li, R. T. Tan and M. S. Brown. Nighttime haze removal with glow and multiple light colors. In <i>Proc. IEEE ICCV</i>, 2015.</li>
-<li>C. Ancuti, C. O. Ancuti, C. De Vleeschouwer and A. C. Bovik. Night-time dehazing by fusion. In <i>Proc. IEEE ICIP</i>, 2016.</li>
-<li>J. Zhang, Y. Cao, Z.-J. Zha and D. Tao. Nighttime dehazing with a synthetic benchmark. In <i>Proc. ACM Multimedia</i>, 2020.</li>
-<li>C. Sakaridis, D. Dai and L. Van Gool. Semantic foggy scene understanding with synthetic data. <i>International Journal of Computer Vision</i>, 126(9):973–992, 2018.</li>
-<li>C. Sakaridis, D. Dai and L. Van Gool. ACDC: The adverse conditions dataset with correspondences for semantic driving scene understanding. In <i>Proc. IEEE/CVF ICCV</i>, 2021.</li>
-<li>C. Tomasi and R. Manduchi. Bilateral filtering for gray and color images. In <i>Proc. IEEE ICCV</i>, 1998.</li>
-<li>H. Winnemöller, S. C. Olsen and B. Gooch. Real-time video abstraction. <i>ACM Transactions on Graphics (Proc. SIGGRAPH)</i>, 25(3):1221–1226, 2006.</li>
-<li>H. Kang, S. Lee and C. K. Chui. Coherent line drawing. In <i>Proc. Non-Photorealistic Animation and Rendering (NPAR)</i>, 2007.</li>
-<li>J. E. Kyprianidis and J. Döllner. Image abstraction by structure adaptive filtering. In <i>Proc. EG UK Theory and Practice of Computer Graphics</i>, 2008.</li>
-<li>H. Winnemöller, J. E. Kyprianidis and S. C. Olsen. XDoG: An eXtended difference-of-Gaussians compendium including advanced image stylization. <i>Computers &amp; Graphics</i>, 36(6):740–753, 2012.</li>
-<li>K. Zuiderveld. Contrast limited adaptive histogram equalization. In <i>Graphics Gems IV</i>, pp. 474–485. Academic Press, 1994.</li>
-<li>B. Cabral and L. C. Leedom. Imaging vector fields using line integral convolution. In <i>Proc. SIGGRAPH</i>, 1993.</li>
-<li>D. Rákos. Efficient Gaussian blur with linear sampling. Online article, 2010.</li>
-<li>ITU-R Recommendation BT.601. Studio encoding parameters of digital television for standard 4:3 and wide-screen 16:9 aspect ratios.</li>
+<li>K. He, J. Sun and X. Tang. Single image haze removal using dark channel prior. <i>IEEE Transactions on Pattern Analysis and Machine Intelligence</i>, 33(12):2341–2353, 2011. (First published at CVPR 2009.)</li>
+<li>K. He, J. Sun and X. Tang. Guided image filtering. <i>IEEE Transactions on Pattern Analysis and Machine Intelligence</i>, 35(6):1397–1409, 2013.</li>
+<li>J.-P. Tarel and N. Hautière. Fast visibility restoration from a single color or gray level image. In <i>Proc. IEEE ICCV</i>, pp. 2201–2208, 2009.</li>
+<li>Y. Li, R. T. Tan and M. S. Brown. Nighttime haze removal with glow and multiple light colors. In <i>Proc. IEEE ICCV</i>, pp. 226–234, 2015.</li>
+<li>C. Ancuti, C. O. Ancuti, C. De Vleeschouwer and A. C. Bovik. Night-time dehazing by fusion. In <i>Proc. IEEE ICIP</i>, pp. 2256–2260, 2016.</li>
+<li>J. Zhang, Y. Cao, Z.-J. Zha and D. Tao. Nighttime dehazing with a synthetic benchmark. In <i>Proc. ACM International Conference on Multimedia</i>, pp. 2355–2363, 2020.</li>
+<li>K. Zuiderveld. Contrast limited adaptive histogram equalization. In P. Heckbert, ed., <i>Graphics Gems IV</i>, pp. 474–485. Academic Press, 1994.</li>
+<li>D. Rákos. Efficient Gaussian blur with linear sampling. RasterGrid blog, September 2010.</li>
+<li>ITU-R. Recommendation BT.601: Studio encoding parameters of digital television for standard 4:3 and wide-screen 16:9 aspect ratios.</li>
 <li>Khronos Group. WebGL Specification, version 1.0.</li>
-<li>W3C. Media Capture and Streams. W3C Recommendation.</li>
+<li>W3C. Media Capture and Streams.</li>
 <li>W3C. Screen Wake Lock API.</li>
-<li>J. Bigün and G. H. Granlund. Optimal orientation detection of linear symmetry. In <i>Proc. IEEE ICCV</i>, 1987.</li>
+<li>C. Sakaridis, D. Dai and L. Van Gool. Semantic foggy scene understanding with synthetic data. <i>International Journal of Computer Vision</i>, 126:973–992, 2018.</li>
+<li>C. Sakaridis, D. Dai and L. Van Gool. ACDC: The adverse conditions dataset with correspondences for semantic driving scene understanding. In <i>Proc. IEEE/CVF ICCV</i>, pp. 10765–10775, 2021.</li>
 </ol>
 
-<h2 class="pb">Appendix A&nbsp;&nbsp;Parameters and additional results</h2>
-<p class="tcap"><b>Table A1.</b> Preset parameters. Cartoon additionally sets <i>toon</i>&nbsp;=&nbsp;1, <i>levels</i>&nbsp;=&nbsp;5, <i>ink</i>&nbsp;=&nbsp;0.9 and <i>abst</i>&nbsp;=&nbsp;0.55; all other presets have <i>toon</i>&nbsp;=&nbsp;0. Fixed constants: $t_0 = 0.12$, $\sigma^* = 0.075$, $\epsilon = 0.004$, flattening target 0.42, gate thresholds (0.025, 0.12), chroma 0.45, airlight floor 0.25, percentile 99.5, update every 6 frames with EMA 0.8, processing cap 1280&nbsp;px.</p>
+<h2 class="pb">Appendix A&nbsp;&nbsp;Parameters</h2>
+<p class="tcap"><b>Table A1.</b> Preset parameters, copied from the source code. The second header row gives the name used in the code.</p>
 <table class="params">
-<thead><tr><th>Preset</th><th>ω omega</th><th>c cgain</th><th>φ flat</th><th>e expo</th><th>γ gam</th><th>nᵣ nr</th><th>d_n dn</th><th>η edge</th><th>m mono</th></tr></thead>
+<thead><tr><th>Preset</th><th>$\omega$<br>omega</th><th>$c$<br>cgain</th><th>$\phi$<br>flat</th><th>$e$<br>expo</th><th>$\gamma$<br>gam</th><th>$n_r$<br>nr</th><th>$d_n$<br>dn</th><th>$\eta$<br>edge</th><th>$m$<br>mono</th></tr></thead>
 <tbody>
 <tr><td>Light fog</td><td>0.60</td><td>2.5</td><td>0.30</td><td>1.10</td><td>0.95</td><td>0.30</td><td>0.30</td><td>0</td><td>0</td></tr>
 <tr><td>Dense fog (default)</td><td>0.88</td><td>5</td><td>0.55</td><td>1.25</td><td>0.85</td><td>0.40</td><td>0.55</td><td>0</td><td>0</td></tr>
 <tr><td>Lane assist</td><td>0.88</td><td>6</td><td>0.60</td><td>1.20</td><td>0.85</td><td>0.45</td><td>0.65</td><td>0.85</td><td>1</td></tr>
 <tr><td>Night boost</td><td>0.30</td><td>3</td><td>0.70</td><td>1.80</td><td>0.70</td><td>0.50</td><td>0.70</td><td>0</td><td>0</td></tr>
-<tr><td>Cartoon</td><td>0.88</td><td>4</td><td>0.60</td><td>1.20</td><td>0.85</td><td>0.60</td><td>0.60</td><td>0.75</td><td>0</td></tr>
 <tr><td>Off</td><td>0</td><td>1</td><td>0</td><td>1</td><td>1</td><td>0</td><td>0</td><td>0</td><td>0</td></tr>
 </tbody>
 </table>
+<p class="tcap"><b>Table A2.</b> Fixed constants.</p>
+<table><thead><tr><th>Constant</th><th>Value</th><th>Used in</th></tr></thead><tbody>
+<tr><td>Processing size cap (long side)</td><td>1280 px</td><td>§4.1</td></tr>
+<tr><td>Statistics scale; deviation storage scale</td><td>1/8; ×4</td><td>Eqs. 4, 5</td></tr>
+<tr><td>Airlight percentile, floor, smoothing, interval</td><td>99.5 %, 0.25, 0.8/0.2, 6 frames</td><td>Eq. 6</td></tr>
+<tr><td>Minimum transmission $t_0$</td><td>0.12</td><td>Eq. 9</td></tr>
+<tr><td>Dark-region gate thresholds</td><td>0.025, 0.12</td><td>Eq. 10</td></tr>
+<tr><td>Target deviation $\sigma^*$; $\epsilon$</td><td>0.075; 0.004</td><td>Eq. 11</td></tr>
+<tr><td>Flattening target</td><td>0.42</td><td>Eq. 12</td></tr>
+<tr><td>Chroma strength</td><td>0.45</td><td>Eq. 13</td></tr>
+<tr><td>Edge thresholds; Sobel offset; highlight colour</td><td>0.16, 0.45; 1.5 texels; (1, 0.82, 0.15)</td><td>Eq. 14</td></tr>
+</tbody></table>
 
-<p class="tcap"><b>Table A2.</b> Light fog (V&nbsp;=&nbsp;150&nbsp;m). Same format as Table&nbsp;2.</p>
-{{table:light}}
-
-<h3>A.1&nbsp;&nbsp;Core of the final shader (GLSL ES 1.0)</h3>
+<h2>Appendix B&nbsp;&nbsp;Core of the final shader (GLSL ES 1.0)</h2>
 <pre>float t   = clamp(1.0 - p_omega*dark/uA, 0.12, 1.0);     // Eq. 9
 float J   = (Y - uA)/t + uA;
 float mJ  = (mean - uA)/t + uA;
@@ -463,16 +362,7 @@ float Yo  = mOut + (J - mJ)*g;
 vec3  K   = Yo * mix(vec3(1.0), chroma, 0.45*(1.0 - p_mono));          // Eq. 13
 K = pow(clamp(K*p_expo, 0.0, 1.0), vec3(p_gam));</pre>
 
-<h2>Appendix B&nbsp;&nbsp;Reproducibility</h2>
-<p>Everything in this report is regenerated by one command from the repository root: <span class="mono">bash paper/src/build.sh</span>. It needs Python 3 with NumPy, SciPy, Matplotlib, Pillow and OpenCV, plus Node.js with Playwright's Chromium. The script:</p>
-<ol>
-<li>renders the benchmark (<span class="mono">gen_scene.py</span>, fixed random seed);</li>
-<li>runs the actual <span class="mono">index.html</span> in headless Chromium on every fog level and preset, saving outputs and GPU buffers (<span class="mono">run_app.js</span>);</li>
-<li>runs the baselines and metrics (<span class="mono">metrics.py</span>);</li>
-<li>draws the figures (<span class="mono">figures.py</span>, <span class="mono">ui_shots.js</span>);</li>
-<li>typesets this document with KaTeX and prints it to PDF (<span class="mono">build_pdf.js</span>).</li>
-</ol>
-<p>Tables and numbers in the text are filled in automatically from the measured results, so the PDF can't disagree with the code that produced it. This copy was built from revision <span class="mono">{{commit}}</span>.</p>
-
+<h2>Appendix C&nbsp;&nbsp;Rebuilding this report</h2>
+<p>The command <span class="mono">bash paper/src/build.sh</span> renders the illustration scene, runs the actual <span class="mono">index.html</span> on it in headless Chromium, draws the figures and prints this PDF. This copy was built from revision <span class="mono">{{commit}}</span>.</p>
 </body>
 </html>

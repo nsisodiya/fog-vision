@@ -1,22 +1,24 @@
 #!/usr/bin/env python3
-"""Synthetic night-fog road benchmark for the Fog Vision paper.
+"""Rendered night-fog road scene used to ILLUSTRATE the Fog Vision pipeline in the report.
 
-Renders a 1280x720 dashboard-camera view of a two-lane road at night, lit only by the
-car's own low-beam headlights, then applies a physically motivated fog model:
+This is not a benchmark: no measurement or performance number is derived from it. It exists only so the
+figures can show the real app processing a scene whose layout (lanes, sign, car, pedestrian) is known.
 
-  * headlight illumination travels out and back through fog  -> object radiance * t^2
+Renders a 1280x720 dashboard-camera view of a two-lane road at night, lit only by the car's own low-beam
+headlights, then applies a simple physical fog model:
+
+  * reflected headlight light travels out and back through fog -> object radiance * t^2
   * back-scattered headlight light forms a non-uniform veil   -> A0 * beam(x) * (1 - t)
-  * emissive sources (tail lights) travel one way            -> L_e * t, plus a glow halo
-  * t = exp(-beta * d), beta = 3.912 / V (Koschmieder, V = meteorological visibility)
+  * emissive sources (tail lights) travel one way             -> L_e * t, plus a glow halo
+  * t = exp(-beta * d), beta = 3.912 / V (V = meteorological visibility in metres)
 
-followed by a sensor model (lens blur, Poisson-Gaussian noise, sRGB-like gamma, 8-bit).
+followed by a simple sensor model (lens blur, Poisson-Gaussian noise, gamma, 8-bit).
 
-Outputs (in the directory given as argv[1]):
-  clear.png            fog-free, noise-free reference (same lights, same tone curve)
-  fog_<level>.png      foggy noisy input (noise realisation 0) for level in light/medium/dense
-  fog_<level>_NN.png   NN = 00..11: independent sensor-noise realisations (a static-camera "video")
-  depth.npy            per-pixel depth in metres
-  masks.npz            lane / adjacent-road masks per depth band, object masks
+Usage: gen_scene.py <outDir>. Writes:
+  clear.png            the same scene without fog or noise
+  fog_<level>_NN.png   12 foggy noisy frames per level (light/medium/dense), a static-camera "video"
+  fog_<level>.png      frame 00
+  masks.npz            object masks (car, pedestrian, sign), used only to place labels in a figure
 """
 import os
 import sys
@@ -158,7 +160,6 @@ for name, V in LEVELS.items():
     halo = np.stack([ndi.gaussian_filter(emis[..., c], 18) for c in range(3)], -1)
     L += halo * (1.4 * (1 - np.exp(-beta * Zcar)))
     L = lens(L)
-    Image.fromarray((tone(L) * 255 + 0.5).astype(np.uint8)).save(os.path.join(OUT, f"fog_nonoise_{name}.png"))
     # sensor: Poisson-Gaussian noise in linear exposure units, then tone curve + 8-bit
     lin0 = L * 3.2
     sigma = np.sqrt(np.maximum(lin0, 0) * 0.0009 + 0.006 ** 2)
@@ -170,26 +171,7 @@ for name, V in LEVELS.items():
         if k == 0:
             im.save(os.path.join(OUT, f"fog_{name}.png"))
 
-np.save(os.path.join(OUT, "depth.npy"), depth.astype(np.float32))
-
-# ---------------- evaluation masks ----------------
-# "road next to lane": pixels on the asphalt within ~0.5 m laterally of any marking, same depth band
-# a ring 5..10 px from the paint, so outlines/halos drawn right at the marking edge are not counted as "road"
-near_paint = (ndi.binary_dilation(lane_mask, iterations=10) & ~ndi.binary_dilation(lane_mask, iterations=5)
-              & on_road & (obj_id == 0))
-bands = {"near": (5, 15), "mid": (15, 35), "far": (35, 80)}
-masks = {}
-for b, (z0, z1) in bands.items():
-    inb = (Z >= z0) & (Z < z1) & road_px & (obj_id == 0)
-    masks[f"lane_{b}"] = lane_mask & inb
-    masks[f"road_{b}"] = near_paint & inb
-masks["car"] = obj_id == 1
-masks["ped"] = obj_id == 2
-masks["sign"] = obj_id == 3
-# pedestrian surround: shoulder pixels around the body at similar depth
-ped = obj_id == 2
-masks["ped_bg"] = ndi.binary_dilation(ped, iterations=10) & ~ndi.binary_dilation(ped, iterations=3)
-masks["flat_road"] = on_road & ~ndi.binary_dilation(lane_mask, iterations=6) & (Z > 8) & (Z < 20) & (obj_id == 0)
-masks["sky"] = (yy < yh - 40) & (depth >= FAR)
+# ---------------- object masks (only for labels in the scene figure) ----------------
+masks = {"car": obj_id == 1, "ped": obj_id == 2, "sign": obj_id == 3}
 np.savez_compressed(os.path.join(OUT, "masks.npz"), **masks)
-print("wrote", OUT, {k: int(v.sum()) for k, v in masks.items()})
+print("wrote", OUT)

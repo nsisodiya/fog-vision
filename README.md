@@ -10,7 +10,7 @@ A 100% front-end web app that uses the phone's rear camera and a real-time WebGL
 
 ## How it works (paper)
 
-A detailed technical report covers the full pipeline maths, a GPU cost model, and an evaluation on a synthetic night-fog benchmark against CLAHE and the dark channel prior: **[paper/fog-vision-paper.pdf](paper/fog-vision-paper.pdf)**. It's also online at https://fogvision.in/paper/fog-vision-paper.pdf, and it can be rebuilt from scratch with `bash paper/src/build.sh` (see [paper/README.md](paper/README.md)).
+A technical report describes the algorithm in detail for expert review, with equations and an image of what each stage does: **[paper/fog-vision-paper.pdf](paper/fog-vision-paper.pdf)** (also at https://fogvision.in/paper/fog-vision-paper.pdf). It contains no performance evaluation; the system has not yet been tested on recorded night-fog footage. Reviews are welcome as GitHub issues.
 
 ## Usage
 
