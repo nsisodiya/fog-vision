@@ -487,7 +487,7 @@ function estimateAirlight() {
 var source = null;   // HTMLVideoElement or HTMLImageElement
 function srcSize() {
   if (!source) return null;
-  var w = source.videoWidth || source.naturalWidth, h = source.videoHeight || source.naturalHeight;
+  var w = source.videoWidth || source.naturalWidth || source.width, h = source.videoHeight || source.naturalHeight || source.height;
   if (!w || !h) return null;
   var s = Math.min(1, 1280/Math.max(w, h));
   return [Math.max(8, Math.round(w*s)), Math.max(8, Math.round(h*s))];
@@ -723,7 +723,20 @@ document.addEventListener('visibilitychange', function () {
 // Context loss: simplest robust recovery is a reload
 cv.addEventListener('webglcontextlost', function (e) { e.preventDefault(); setTimeout(function () { location.reload(); }, 500); });
 
-window.__fog = { state:state, get A() { return airA; }, get size() { return [W, H]; } };
+// Read-only debug hook (used by the paper's figure scripts): read back any intermediate buffer as RGBA8.
+window.__fog = { state:state, get A() { return airA; }, get size() { return [W, H]; },
+  get frames() { return frameNo; },
+  buffers: function () { return B ? BUFS.slice() : []; },
+  // Test harnesses only: feed any <canvas>/<img>/<video> through the pipeline.
+  setSource: function (el) { source = el; resetAcc = true; airA = -1; enterApp(); },
+  read: function (name) {
+    var r = B && B[name]; if (!r) return null;
+    var px = new Uint8Array(r.w * r.h * 4);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, r.f);
+    gl.readPixels(0, 0, r.w, r.h, gl.RGBA, gl.UNSIGNED_BYTE, px);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    return { w:r.w, h:r.h, data:Array.prototype.slice.call(px) };
+  } };
 })();
 </script>
 </body>

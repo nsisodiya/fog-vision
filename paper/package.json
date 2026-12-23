@@ -1,0 +1,15 @@
+{
+  "name": "fog-vision-paper",
+  "private": true,
+  "description": "Build scripts for the Fog Vision technical report (PDF).",
+  "license": "MIT",
+  "scripts": {
+    "build": "bash src/build.sh"
+  },
+  "dependencies": {
+    "@fontsource/jetbrains-mono": "^5.0.0",
+    "@fontsource/source-sans-3": "^5.0.0",
+    "@fontsource/source-serif-4": "^5.0.0",
+    "katex": "^0.16.11"
+  }
+}

@@ -8,6 +8,10 @@ A 100% front-end web app that uses the phone's rear camera and a real-time WebGL
 
 > **Safety:** For a passenger or a dashboard-mounted phone. The driver should not hold or watch the screen. The app only enhances what the camera can already see. It doesn't replace fog lights, low speed or a safe following distance.
 
+## How it works (paper)
+
+A detailed technical report covers the full pipeline maths, a GPU cost model, and an evaluation on a synthetic night-fog benchmark against CLAHE and the dark channel prior: **[paper/fog-vision-paper.pdf](paper/fog-vision-paper.pdf)**. It's also online at https://fogvision.in/paper/fog-vision-paper.pdf, and it can be rebuilt from scratch with `bash paper/src/build.sh` (see [paper/README.md](paper/README.md)).
+
 ## Usage
 
 1. Open the page over HTTPS on your phone and tap **Start camera**. iOS needs this tap before it allows the camera. You can also pick **test with a photo** to run the same pipeline on an image.
