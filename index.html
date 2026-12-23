@@ -41,6 +41,10 @@
   #start .safety { border:1px solid var(--amber-d); background:#1a1406; color:#ffd27a; border-radius:10px; padding:10px 14px; max-width:420px; }
   #start small { color:var(--mut); max-width:420px; }
   #err { color:#ff7a6a; max-width:420px; }
+  .credit { color:#bbb; font-size:13px; }
+  .credit a { color:var(--amber); text-decoration:none; font-weight:600; }
+  .credit a:hover { text-decoration:underline; }
+  #tune .credit { border-top:1px solid #333; margin-top:6px; padding-top:10px; text-align:center; }
 </style>
 </head>
 <body>
@@ -63,7 +67,7 @@
   <span id="fps">-- fps</span>
 </div>
 
-<div id="tune"></div>
+<div id="tune"><div class="credit" id="tuneCredit">Built by <b>Narendra Sisodiya</b><br><a href="https://www.instagram.com/narendra_sisodiya_1983/" target="_blank" rel="noopener">Follow on Instagram @narendra_sisodiya_1983&nbsp;↗</a></div></div>
 
 <div id="start">
   <h1>Fog Vision</h1>
@@ -73,6 +77,7 @@
   <button class="link" id="bTest">or test with a photo</button>
   <div id="err"></div>
   <small>This only enhances what the camera can already see. It does not replace fog lights, low speed or a safe following distance.</small>
+  <div class="credit">Built by <b>Narendra Sisodiya</b> · Like it? <a href="https://www.instagram.com/narendra_sisodiya_1983/" target="_blank" rel="noopener">Follow me on Instagram&nbsp;↗</a></div>
 </div>
 
 <script>
@@ -626,7 +631,7 @@ PARAMS.forEach(function (d) {
     state.preset = 'custom'; refreshButtons(); save();
   });
   lab.appendChild(name); lab.appendChild(val); lab.appendChild(inp);
-  tune.appendChild(lab);
+  tune.insertBefore(lab, document.getElementById('tuneCredit'));
   sliders[d.k] = { inp:inp, val:val };
 });
 function syncSliders() {

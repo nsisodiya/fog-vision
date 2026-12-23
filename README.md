@@ -71,3 +71,7 @@ Cartoon also sets `toon 1, levels 5, ink .9, abst .55`. The other presets have `
 ## Privacy
 
 All processing happens on your GPU inside the browser tab. Camera frames never leave the device.
+
+## Author
+
+Built by **Narendra Sisodiya**. If you find it useful, follow me on Instagram: [@narendra_sisodiya_1983](https://www.instagram.com/narendra_sisodiya_1983/)
