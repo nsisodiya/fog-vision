@@ -6,7 +6,7 @@
 
 ## Deploy (Netlify)
 
-Production: https://fog-vision.netlify.app/ (Netlify site `fog-vision`, id `44c31011-bbbd-42de-a104-db41c74b0a61`).
+Production: https://fogvision.in/ (custom domain, DNS at GoDaddy: A @ 75.2.60.5, CNAME www fog-vision.netlify.app) and https://fog-vision.netlify.app/ (Netlify site `fog-vision`, id `44c31011-bbbd-42de-a104-db41c74b0a61`).
 A Netlify token is saved as a network secret for `api.netlify.com` in the cloud environment; send `Authorization: Bearer proxy-injected` and the proxy injects the real token.
 
     zip -q /tmp/site.zip index.html README.md
