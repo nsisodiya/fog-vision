@@ -1,5 +1,7 @@
 # Fog Vision
 
+[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE) [![Live demo](https://img.shields.io/badge/demo-fog--vision.netlify.app-ffb300)](https://fog-vision.netlify.app/)
+
 A 100% front-end web app that uses the phone's rear camera and a real-time WebGL filter to help you see a road in dense night fog more clearly. There's no backend, nothing is uploaded and nothing is installed. It's a single `index.html`.
 
 **Live:** https://fog-vision.netlify.app/ (hosted on Netlify; deploy = upload `index.html` as a zip to the Netlify site)
@@ -75,3 +77,23 @@ All processing happens on your GPU inside the browser tab. Camera frames never l
 ## Author
 
 Built by **Narendra Sisodiya**. If you find it useful, follow me on Instagram: [@narendra_sisodiya_1983](https://www.instagram.com/narendra_sisodiya_1983/)
+
+## Run locally
+
+It's one static file with no build step and no dependencies:
+
+```sh
+git clone https://github.com/nsisodiya/fog-vision.git
+cd fog-vision
+python3 -m http.server 8000   # then open http://localhost:8000
+```
+
+Browsers only allow camera access on `https://` or `http://localhost`. To test on a phone, deploy it to any static host (Netlify, GitHub Pages, Cloudflare Pages and so on) or use an HTTPS tunnel.
+
+## Contributing
+
+Issues and pull requests are welcome at https://github.com/nsisodiya/fog-vision. Please keep it a single self-contained `index.html` that runs on WebGL1 with RGBA8 textures, so it keeps working on every phone.
+
+## License
+
+[MIT](LICENSE) © 2026 Narendra Sisodiya
