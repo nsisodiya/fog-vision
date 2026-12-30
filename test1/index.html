@@ -8,7 +8,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#000000">
 <base href="/test1/">
 <meta name="robots" content="noindex,nofollow">
@@ -19,21 +19,61 @@
 <style>
   :root { --amber:#ffb300; --amber-d:#a86f00; --bg:#000; --panel:rgba(18,18,20,.88); --txt:#eee; --mut:#999; }
   * { box-sizing:border-box; -webkit-tap-highlight-color:transparent; }
-  html,body { margin:0; height:100%; background:var(--bg); color:var(--txt); overflow:hidden;
-    font:14px/1.35 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif; touch-action:none; }
+  html,body { margin:0; height:100%; height:100dvh; background:var(--bg); color:var(--txt); overflow:hidden;
+    font:14px/1.35 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif; touch-action:none; overscroll-behavior:none; }
   #cv { position:fixed; inset:0; width:100%; height:100%; object-fit:contain; display:block; background:#000; }
   #vid { position:absolute; width:1px; height:1px; opacity:0; pointer-events:none; }
   button { font:inherit; color:var(--txt); background:#222; border:1px solid #333; border-radius:8px;
-    padding:7px 11px; cursor:pointer; white-space:nowrap; }
+    padding:7px 11px; cursor:pointer; white-space:nowrap; touch-action:manipulation;
+    user-select:none; -webkit-user-select:none; -webkit-touch-callout:none;
+    transition:transform 120ms cubic-bezier(0.23,1,0.32,1), filter 120ms cubic-bezier(0.23,1,0.32,1); }
   button.on { background:var(--amber); color:#000; border-color:var(--amber); font-weight:600; }
-  button:active { filter:brightness(1.3); }
-  #bar { position:fixed; left:0; right:0; top:0; display:flex; gap:6px; align-items:center; overflow-x:auto;
-    padding:calc(env(safe-area-inset-top) + 8px) calc(env(safe-area-inset-right) + 8px) 8px calc(env(safe-area-inset-left) + 8px);
-    background:linear-gradient(#000c,#0000); transition:opacity .25s; scrollbar-width:none; }
-  #bar::-webkit-scrollbar { display:none; }
-  #bar .sep { width:1px; height:24px; background:#444; flex:none; }
-  #fps { margin-left:auto; color:var(--amber); font-variant-numeric:tabular-nums; padding:0 6px; flex:none; }
+  button:active { filter:brightness(1.25); transform:scale(0.97); }
+  /* Bottom thumb-reachable dock sitting cleanly above #mark (which stays visible at all times). */
+  #bar { position:fixed; left:calc(env(safe-area-inset-left) + 8px); right:calc(env(safe-area-inset-right) + 8px);
+    bottom:calc(env(safe-area-inset-bottom) + 20px + 13.5vw); z-index:5;
+    display:flex; flex-direction:column; gap:7px; padding:8px; max-height:45dvh; overflow-y:auto;
+    background:rgba(16,16,18,.84); -webkit-backdrop-filter:blur(12px); backdrop-filter:blur(12px);
+    border:1px solid rgba(255,255,255,.14); border-radius:16px;
+    box-shadow:0 8px 28px rgba(0,0,0,.55);
+    transition:opacity 180ms cubic-bezier(0.23,1,0.32,1), transform 180ms cubic-bezier(0.23,1,0.32,1); }
+  #bar .row { display:flex; align-items:center; gap:6px; width:100%; }
+  #bar .modes { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:6px; }
+  #bar .actions { display:flex; flex-wrap:nowrap; align-items:center; gap:5px; }
+  #bar .row button { min-height:40px; padding:7px 8px; border-radius:10px; font-size:13px; text-align:center; }
+  #bar .actions button { flex:1 1 auto; padding:7px 6px; }
+  #bar .sep { width:100%; height:1px; background:rgba(255,255,255,.12); flex:none; }
+  #fps { margin-left:auto; color:var(--amber); font-size:12px; font-variant-numeric:tabular-nums; padding:0 4px; flex:none; white-space:nowrap; }
+  @media (max-width:385px) and (orientation:portrait) {
+    #bar { padding:7px; gap:6px; }
+    #bar .modes { gap:5px; }
+    #bar .actions { gap:4px; }
+    #bar .row button { font-size:12px; padding:7px 5px; }
+    #fps { font-size:11.5px; padding:0 2px; }
+  }
   .hidden { opacity:0 !important; pointer-events:none !important; }
+  #bar.hidden { transform:translateY(10px); }
+  @media (orientation:landscape) {
+    #bar { left:50%; right:auto; transform:translateX(-50%); width:max-content;
+      max-width:calc(100vw - env(safe-area-inset-left) - env(safe-area-inset-right) - 20px);
+      bottom:calc(env(safe-area-inset-bottom) + 18px + min(8.4vw,104px));
+      flex-direction:row; align-items:center; gap:5px; padding:6px 8px; overflow-x:auto; overflow-y:hidden;
+      scrollbar-width:none; border-radius:14px; }
+    #bar::-webkit-scrollbar { display:none; }
+    #bar.hidden { transform:translate(-50%,10px); }
+    #bar .row { width:auto; flex:none; gap:4px; }
+    #bar .modes { display:flex; flex-wrap:nowrap; gap:4px; }
+    #bar .actions { flex-wrap:nowrap; gap:4px; }
+    #bar .row button { min-height:38px; padding:6px 8px; font-size:12px; }
+    #bar .actions button { flex:none; padding:6px 8px; }
+    #bar .sep { width:1px; height:22px; background:rgba(255,255,255,.22); }
+    #fps { font-size:12px; padding:0 3px 0 4px; }
+  }
+  @media (prefers-reduced-motion:reduce) {
+    #bar { transition:opacity 180ms ease; }
+    #bar.hidden { transform:none; }
+    @media (orientation:landscape) { #bar.hidden { transform:translateX(-50%); } }
+  }
   #start { position:fixed; inset:0; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:14px;
     padding:calc(env(safe-area-inset-top) + 20px) calc(env(safe-area-inset-right) + 20px) calc(env(safe-area-inset-bottom) + 20px) calc(env(safe-area-inset-left) + 20px);
     background:radial-gradient(ellipse at 50% 40%,#2a2210 0%,#000 70%); text-align:center; }
@@ -44,7 +84,7 @@
   #start .safety { border:1px solid var(--amber-d); background:#1a1406; color:#ffd27a; border-radius:10px; padding:10px 14px; max-width:420px; }
   #start small { color:var(--mut); max-width:420px; }
   #err { color:#ff7a6a; max-width:420px; }
-  #start { justify-content:safe center; overflow-y:auto; touch-action:pan-y; }
+  #start { justify-content:safe center; overflow-y:auto; touch-action:pan-y; overscroll-behavior:contain; }
   #start > * { flex:none; }
   /* 70 % of the screen's width; smaller when the phone lies on its side, so that it does not cover the road */
   #mark { position:fixed; left:50%; transform:translateX(-50%); bottom:calc(env(safe-area-inset-bottom) + 12px); width:70vw; height:auto; display:none;
@@ -52,15 +92,13 @@
   #mark.live { display:block; }
   #mark path { fill:#fff; stroke:#000; stroke-width:7; stroke-linejoin:round; paint-order:stroke; }
   @media (orientation:landscape) { #mark { width:min(45vw,560px); } }
-  #bInfo { position:fixed; right:calc(env(safe-area-inset-right) + 10px); bottom:calc(env(safe-area-inset-bottom) + 10px); width:44px; height:44px; padding:0;
-    border-radius:50%; display:none; align-items:center; justify-content:center; background:#000a; border:1px solid #fff5; color:#fff; transition:opacity .25s; }
+  #bInfo { position:fixed; right:calc(env(safe-area-inset-right) + 10px); top:calc(env(safe-area-inset-top) + 10px); width:44px; height:44px; padding:0;
+    border-radius:50%; display:none; align-items:center; justify-content:center; background:#000a; border:1px solid #fff5; color:#fff; transition:opacity .25s; z-index:4; }
   #bInfo.live { display:flex; }
-  @media (max-width:370px) and (orientation:portrait) { #bInfo { bottom:calc(env(safe-area-inset-bottom) + 24px + 14vw); } }
-  #zoom { position:fixed; left:calc(env(safe-area-inset-left) + 10px); bottom:calc(env(safe-area-inset-bottom) + 24px + 14vw); height:44px; padding:0 15px; display:none; align-items:center;
-    border-radius:22px; background:#000a; border:1px solid #fff5; color:#fff; font-size:15px; font-variant-numeric:tabular-nums; }
+  #zoom { position:fixed; left:calc(env(safe-area-inset-left) + 10px); top:calc(env(safe-area-inset-top) + 10px); height:44px; padding:0 15px; display:none; align-items:center;
+    border-radius:22px; background:#000a; border:1px solid #fff5; color:#fff; font-size:15px; font-variant-numeric:tabular-nums; z-index:4; }
   #zoom.on { display:flex; }
-  @media (orientation:landscape) { #zoom { bottom:calc(env(safe-area-inset-bottom) + 10px); } }
-  #info { position:fixed; inset:0; display:none; align-items:safe center; justify-content:center; overflow-y:auto; touch-action:pan-y; background:#000b; padding:16px; }
+  #info { position:fixed; inset:0; display:none; align-items:safe center; justify-content:center; overflow-y:auto; touch-action:pan-y; overscroll-behavior:contain; background:#000b; padding:16px; }
   #info.open { display:flex; }
   #info .box { position:relative; width:100%; max-width:380px; background:#17171a; border:1px solid #333; border-radius:18px; padding:20px 16px 16px; text-align:center; }
   #info h2 { margin:0 0 6px; color:var(--amber); font-size:22px; }
@@ -101,8 +139,13 @@
     border-radius:16px; text-decoration:none; color:#fff; text-align:left; position:relative;
     background:linear-gradient(#141416,#141416) padding-box,
       linear-gradient(45deg,#feda75,#fa7e1e,#d62976,#962fbf,#4f5bd5) border-box;
+    background-color:#141416;
     border:2px solid transparent; box-shadow:0 6px 24px rgba(214,41,118,.28); transition:transform .15s, box-shadow .15s; }
-  .igcard:hover, .igcard:active { transform:translateY(-1px); box-shadow:0 8px 30px rgba(214,41,118,.45); }
+  @media (hover: hover) and (pointer: fine) {
+    .igcard:hover { transform:translateY(-1px); box-shadow:0 8px 30px rgba(214,41,118,.45); }
+    .oss a:hover { border-color:var(--amber); color:#fff; }
+  }
+  .igcard:active { transform:translateY(-1px) scale(0.985); box-shadow:0 8px 30px rgba(214,41,118,.45); }
   .igava { flex:none; width:46px; height:46px; border-radius:50%; padding:2px;
     background:linear-gradient(45deg,#feda75,#fa7e1e,#d62976,#962fbf,#4f5bd5); }
   .igava span { display:flex; align-items:center; justify-content:center; width:100%; height:100%; border-radius:50%;
@@ -114,7 +157,7 @@
     white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
   .igtxt em svg { flex:none; }
   .igbtn { flex:none; padding:8px 14px; border-radius:999px; font-weight:700; font-size:13px; color:#fff;
-    background:linear-gradient(45deg,#fa7e1e,#d62976,#962fbf); box-shadow:0 2px 10px rgba(214,41,118,.5); }
+    background:linear-gradient(45deg,#c43e00,#c2185b,#8b28b0); box-shadow:0 2px 10px rgba(214,41,118,.5); }
 </style>
 </head>
 <body>
@@ -282,13 +325,12 @@ var FS_FINAL = HEAD +
   '  float dark = m.r, mean = m.g;\n' +
   '  float dev = texture2D(uDev, v).r / 4.0;\n' +
   '  float t = clamp(1.0 - p_omega*dark/uA, 0.12, 1.0);\n' +
-  '  float J = (Y - uA)/t + uA;\n' +
   '  float mJ = (mean - uA)/t + uA;\n' +
-  '  float dJ = dev/t;\n' +
   '  float lit = smoothstep(0.025, 0.12, mean);\n' +
-  '  float g = mix(1.0, clamp(0.075/(dJ + 0.004), 1.0, p_cgain), lit);\n' +
+  '  float gAdapt = clamp(0.075/(dev + 0.004), 1.0, p_cgain);\n' +
+  '  float g = mix(1.0, min(gAdapt / t, p_cgain), lit);\n' +
   '  float mOut = mix(mJ, 0.42, p_flat*lit);\n' +
-  '  float Yo = mOut + (J - mJ)*g;\n' +
+  '  float Yo = mOut + (Y - mean)*g;\n' +
   '  vec3 K = Yo * mix(vec3(1.0), chroma, 0.45*(1.0 - p_mono));\n' +
   '  K = pow(clamp(K*p_expo, 0.0, 1.0), vec3(p_gam));\n' +
   '  if (p_edge > 0.001) {\n' +
@@ -408,6 +450,31 @@ function estimateAirlight() {
 
 // ---------- Source handling ----------
 var source = null;   // HTMLVideoElement or HTMLImageElement
+var vidGen = 0, vfcId = 0, vfcFired = false, vidDirty = false, lastVidTime = -1, lastPresented = -1, needDraw = true;
+function hasVfc() { return typeof vid.requestVideoFrameCallback === 'function'; }
+function stopVideoTrack() {
+  vidGen++;
+  if (vfcId && typeof vid.cancelVideoFrameCallback === 'function') { try { vid.cancelVideoFrameCallback(vfcId); } catch (e) {} }
+  vfcId = 0; vfcFired = false; vidDirty = false; lastVidTime = -1; lastPresented = -1;
+}
+function scheduleVfc() {
+  if (source !== vid || vfcId || !hasVfc()) return;
+  var gen = vidGen;
+  vfcId = vid.requestVideoFrameCallback(function (now, meta) {
+    if (gen !== vidGen) return;
+    vfcId = 0;
+    vfcFired = true;
+    var pf = meta && typeof meta.presentedFrames === 'number' ? meta.presentedFrames : -1;
+    if (pf >= 0) {
+      if (pf !== lastPresented) { lastPresented = pf; vidDirty = true; }
+    } else {
+      vidDirty = true;
+    }
+    scheduleVfc();
+  });
+}
+function resetVideoTrack() { stopVideoTrack(); resetAcc = true; airA = -1; needDraw = true; scheduleVfc(); }
+
 function srcSize() {
   if (!source) return null;
   var w = source.videoWidth || source.naturalWidth || source.width, h = source.videoHeight || source.naturalHeight || source.height;
@@ -420,47 +487,65 @@ function render() {
   var sz = srcSize();
   if (!sz) return false;
   if (source === vid && vid.readyState < 2) return false;
-  if (!B || sz[0] !== W || sz[1] !== H) alloc(sz[0], sz[1]);
+  var resized = !B || sz[0] !== W || sz[1] !== H;
+  if (resized) alloc(sz[0], sz[1]);
 
-  // upload frame
-  gl.activeTexture(gl.TEXTURE0);
-  gl.bindTexture(gl.TEXTURE_2D, frameTex);
-  gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, true);
-  gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, source);
-  gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
+  var isNew = true;
+  if (source === vid) {
+    if (hasVfc()) {
+      if (resized || vidDirty) { isNew = true; vidDirty = false; }
+      else if (resetAcc && !vfcFired && !vfcId) { isNew = true; }
+      else isNew = false;
+    } else {
+      var ct = vid.currentTime;
+      if (resized || resetAcc || ct !== lastVidTime) { isNew = true; lastVidTime = ct; }
+      else isNew = false;
+    }
+  }
+  if (!isNew && !needDraw) return false;
 
-  var p = state.p;
-  // 1. temporal denoise (ping-pong)
-  gl.useProgram(P.acc.pr);
-  target(B.accB);
-  bindTex(0, frameTex, P.acc.u.uFrame);
-  bindTex(1, B.accA.t, P.acc.u.uPrev);
-  gl.uniform1f(P.acc.u.uK, resetAcc ? 1 : 1 - p.nr);
-  draw();
-  var t = B.accA; B.accA = B.accB; B.accB = t;
-  resetAcc = false;
-  var acc = B.accA;
+  var p = state.p, acc = B.accA;
+  if (isNew) {
+    // upload frame
+    gl.activeTexture(gl.TEXTURE0);
+    gl.bindTexture(gl.TEXTURE_2D, frameTex);
+    gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, true);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, source);
+    gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
 
-  // 2. local dark channel + mean luminance at 1/8, blurred
-  gl.useProgram(P.down1.pr);
-  target(B.mean);
-  bindTex(0, acc.t, P.down1.u.uSrc);
-  gl.uniform2f(P.down1.u.uTs, 1/W, 1/H);
-  draw();
-  blur2(B.mean, B.meanT);
+    // 1. temporal denoise (ping-pong)
+    gl.useProgram(P.acc.pr);
+    target(B.accB);
+    bindTex(0, frameTex, P.acc.u.uFrame);
+    bindTex(1, B.accA.t, P.acc.u.uPrev);
+    gl.uniform1f(P.acc.u.uK, resetAcc ? 1 : 1 - p.nr);
+    draw();
+    var t = B.accA; B.accA = B.accB; B.accB = t;
+    resetAcc = false;
+    acc = B.accA;
 
-  // 3. local mean absolute deviation at 1/8, blurred
-  gl.useProgram(P.down2.pr);
-  target(B.dev);
-  bindTex(0, acc.t, P.down2.u.uSrc);
-  bindTex(1, B.mean.t, P.down2.u.uMean);
-  gl.uniform2f(P.down2.u.uTs, 1/W, 1/H);
-  draw();
-  blur2(B.dev, B.devT);
+    // 2. local dark channel + mean luminance at 1/8, blurred
+    gl.useProgram(P.down1.pr);
+    target(B.mean);
+    bindTex(0, acc.t, P.down1.u.uSrc);
+    gl.uniform2f(P.down1.u.uTs, 1/W, 1/H);
+    draw();
+    blur2(B.mean, B.meanT);
 
-  // 4. airlight
-  if (airA < 0 || frameNo % 6 === 0) estimateAirlight();
-  frameNo++;
+    // 3. local mean absolute deviation at 1/8, blurred
+    gl.useProgram(P.down2.pr);
+    target(B.dev);
+    bindTex(0, acc.t, P.down2.u.uSrc);
+    bindTex(1, B.mean.t, P.down2.u.uMean);
+    gl.uniform2f(P.down2.u.uTs, 1/W, 1/H);
+    draw();
+    blur2(B.dev, B.devT);
+
+    // 4. airlight
+    if (airA < 0 || frameNo % 6 === 0) estimateAirlight();
+    frameNo++;
+  }
+  needDraw = false;
 
   // 5. final
   var f = P.fin;
@@ -477,7 +562,7 @@ function render() {
   gl.uniform1f(f.u.uSplit, state.split);
   gl.uniform1f(f.u.uLineW, lineW());
   draw();
-  return true;
+  return isNew;
 }
 
 // ---------- Loop / FPS ----------
@@ -568,7 +653,7 @@ function startCamera() {
     stream = s;
     vid.srcObject = s;
     var pl = vid.play(); if (pl && pl.catch) pl.catch(function () {});
-    source = vid; resetAcc = true; airA = -1;
+    source = vid; resetVideoTrack();
     enterApp();
     count('camera_started'); countMode(); if (refused) count('camera_recovered');
   }).catch(function (e) {
@@ -596,7 +681,7 @@ fileIn.addEventListener('change', function () {
   var img = new Image();
   img.onload = function () {
     if (stream) { stream.getTracks().forEach(function (t) { t.stop(); }); stream = null; vid.srcObject = null; }
-    source = img; resetAcc = true; airA = -1;
+    source = img; stopVideoTrack(); resetAcc = true; airA = -1; needDraw = true;
     enterApp();
   };
   img.onerror = function () { errEl.textContent = 'Could not read that image.'; };
@@ -614,10 +699,10 @@ Array.prototype.forEach.call(document.querySelectorAll('[data-preset]'), functio
   b.addEventListener('click', function () {
     var k = b.getAttribute('data-preset');
     state.preset = k; state.p = Object.assign({}, PRESETS[k]);
-    refreshButtons(); save(); countMode();
+    refreshButtons(); save(); needDraw = true; countMode();
   });
 });
-$('bCompare').addEventListener('click', function () { state.compare = !state.compare; refreshButtons(); });
+$('bCompare').addEventListener('click', function () { state.compare = !state.compare; needDraw = true; refreshButtons(); });
 $('bFull').addEventListener('click', function () {
   var d = document, el = d.documentElement;
   var isFs = d.fullscreenElement || d.webkitFullscreenElement;
@@ -687,7 +772,7 @@ function pinch() {
 }
 var grip = null;
 $('zoom').addEventListener('click', resetZoom);
-window.addEventListener('resize', applyZoom);
+window.addEventListener('resize', function () { applyZoom(); needDraw = true; });
 cv.addEventListener('wheel', function (e) { e.preventDefault(); zoomTo(zoom * Math.exp(-e.deltaY * 0.002), e.clientX, e.clientY, e.clientX, e.clientY); }, { passive:false });
 
 cv.addEventListener('pointerdown', function (e) {
@@ -712,7 +797,7 @@ cv.addEventListener('pointermove', function (e) {
     return;
   }
   if (ptr && ptr.id === e.pointerId) {
-    if (ptr.drag) { state.split = splitFromEvent(e); return; }
+    if (ptr.drag) { state.split = splitFromEvent(e); needDraw = true; return; }
     if (Math.hypot(e.clientX - ptr.x, e.clientY - ptr.y) >= 10) ptr.far = true;
     if (!ptr.far) return;
   }
@@ -756,7 +841,7 @@ window.__fog = { state:state, get A() { return airA; }, get size() { return [W, 
   get frames() { return frameNo; },
   buffers: function () { return B ? BUFS.slice() : []; },
   // Test harnesses only: feed any <canvas>/<img>/<video> through the pipeline.
-  setSource: function (el) { source = el; resetAcc = true; airA = -1; enterApp(); },
+  setSource: function (el) { source = el; if (el === vid) resetVideoTrack(); else { stopVideoTrack(); resetAcc = true; airA = -1; needDraw = true; } enterApp(); },
   read: function (name) {
     var r = B && B[name]; if (!r) return null;
     var px = new Uint8Array(r.w * r.h * 4);
@@ -767,6 +852,7 @@ window.__fog = { state:state, get A() { return airA; }, get size() { return [W, 
   } };
 })();
 </script>
+<style>#bar{flex-direction:row!important;flex-wrap:wrap!important;align-items:center!important;justify-content:center!important}#bar .sep{display:none!important}@media (orientation:landscape){#bar .sep{display:block!important;width:2px!important;height:28px!important}}</style>
 <script src="toon.js"></script>
 </body>
 </html>

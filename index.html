@@ -7,7 +7,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#000000">
 <meta name="description" content="Fog Vision by Narendra Sisodiya: the original free fog camera for your phone. Open it, tap Start, and see a foggy or dark road more clearly, live. No app to install. कोहरे में साफ़ देखने का कैमरा।">
 <title>Fog Vision: The Original Free Fog Camera (fogvision.in)</title>
@@ -39,25 +39,75 @@ gtag('js', new Date());
 <style>
   :root { --amber:#ffb300; --amber-d:#a86f00; --bg:#000; --panel:rgba(18,18,20,.88); --txt:#eee; --mut:#999; }
   * { box-sizing:border-box; -webkit-tap-highlight-color:transparent; }
-  html,body { margin:0; height:100%; background:var(--bg); color:var(--txt); overflow:hidden;
-    font:14px/1.35 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif; touch-action:none; }
+  html,body { margin:0; height:100%; height:100dvh; background:var(--bg); color:var(--txt); overflow:hidden;
+    font:14px/1.35 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif; touch-action:none; overscroll-behavior:none; }
   #cv { position:fixed; inset:0; width:100%; height:100%; object-fit:contain; display:block; background:#000; }
   #vid { position:absolute; width:1px; height:1px; opacity:0; pointer-events:none; }
   button { font:inherit; color:var(--txt); background:#222; border:1px solid #333; border-radius:8px;
-    padding:7px 11px; cursor:pointer; white-space:nowrap; }
+    padding:7px 11px; cursor:pointer; white-space:nowrap; touch-action:manipulation;
+    user-select:none; -webkit-user-select:none; -webkit-touch-callout:none;
+    transition:transform 120ms cubic-bezier(0.23,1,0.32,1), filter 120ms cubic-bezier(0.23,1,0.32,1); }
   button.on { background:var(--amber); color:#000; border-color:var(--amber); font-weight:600; }
-  button:active { filter:brightness(1.3); }
-  #bar { position:fixed; left:0; right:0; top:0; display:flex; gap:6px; align-items:center; overflow-x:auto;
-    padding:calc(env(safe-area-inset-top) + 8px) calc(env(safe-area-inset-right) + 8px) 8px calc(env(safe-area-inset-left) + 8px);
-    background:linear-gradient(#000c,#0000); transition:opacity .25s; scrollbar-width:none; }
-  #bar::-webkit-scrollbar { display:none; }
-  #bar .sep { width:1px; height:24px; background:#444; flex:none; }
-  #fps { margin-left:auto; color:var(--amber); font-variant-numeric:tabular-nums; padding:0 6px; flex:none; }
+  button:active { filter:brightness(1.25); transform:scale(0.97); }
+  /* Bottom thumb-reachable dock sitting cleanly above #mark (which stays visible at all times). */
+  #bar { position:fixed; left:calc(env(safe-area-inset-left) + 8px); right:calc(env(safe-area-inset-right) + 8px);
+    bottom:calc(env(safe-area-inset-bottom) + 20px + 13.5vw); z-index:5;
+    display:flex; flex-direction:column; gap:7px; padding:8px; max-height:45dvh; overflow-y:auto;
+    background:rgba(16,16,18,.84); -webkit-backdrop-filter:blur(12px); backdrop-filter:blur(12px);
+    border:1px solid rgba(255,255,255,.14); border-radius:16px;
+    box-shadow:0 8px 28px rgba(0,0,0,.55);
+    transition:opacity 180ms cubic-bezier(0.23,1,0.32,1), transform 180ms cubic-bezier(0.23,1,0.32,1); }
+  #bar .row { display:flex; align-items:center; gap:6px; width:100%; }
+  #bar .modes { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:6px; }
+  #bar .actions { display:flex; flex-wrap:nowrap; align-items:center; gap:5px; }
+  #bar .row button { min-height:40px; padding:7px 8px; border-radius:10px; font-size:13px; text-align:center; }
+  #bar .actions button { flex:1 1 auto; padding:7px 6px; }
+  #bar .sep { width:100%; height:1px; background:rgba(255,255,255,.12); flex:none; }
+  #fps { margin-left:auto; color:var(--amber); font-size:12px; font-variant-numeric:tabular-nums; padding:0 4px; flex:none; white-space:nowrap; }
+  @media (max-width:385px) and (orientation:portrait) {
+    #bar { padding:7px; gap:6px; }
+    #bar .modes { gap:5px; }
+    #bar .actions { gap:4px; }
+    #bar .row button { font-size:12px; padding:7px 5px; }
+    #fps { font-size:11.5px; padding:0 2px; }
+  }
   .hidden { opacity:0 !important; pointer-events:none !important; }
-  #tune { position:fixed; right:calc(env(safe-area-inset-right) + 8px); top:calc(env(safe-area-inset-top) + 56px);
-    width:min(320px,calc(100vw - 16px)); max-height:calc(100% - env(safe-area-inset-top) - env(safe-area-inset-bottom) - 72px);
-    overflow-y:auto; background:var(--panel); border:1px solid #333; border-radius:12px; padding:10px 12px; display:none; }
+  #bar.hidden { transform:translateY(10px); }
+  @media (orientation:landscape) {
+    #bar { left:50%; right:auto; transform:translateX(-50%); width:max-content;
+      max-width:calc(100vw - env(safe-area-inset-left) - env(safe-area-inset-right) - 20px);
+      bottom:calc(env(safe-area-inset-bottom) + 18px + min(8.4vw,104px));
+      flex-direction:row; align-items:center; gap:5px; padding:6px 8px; overflow-x:auto; overflow-y:hidden;
+      scrollbar-width:none; border-radius:14px; }
+    #bar::-webkit-scrollbar { display:none; }
+    #bar.hidden { transform:translate(-50%,10px); }
+    #bar .row { width:auto; flex:none; gap:4px; }
+    #bar .modes { display:flex; flex-wrap:nowrap; gap:4px; }
+    #bar .actions { flex-wrap:nowrap; gap:4px; }
+    #bar .row button { min-height:38px; padding:6px 8px; font-size:12px; }
+    #bar .actions button { flex:none; padding:6px 8px; }
+    #bar .sep { width:1px; height:22px; background:rgba(255,255,255,.22); }
+    #fps { font-size:12px; padding:0 3px 0 4px; }
+  }
+  @media (prefers-reduced-motion:reduce) {
+    #bar { transition:opacity 180ms ease; }
+    #bar.hidden { transform:none; }
+    @media (orientation:landscape) { #bar.hidden { transform:translateX(-50%); } }
+  }
+  #tune { position:fixed; left:50%; transform:translateX(-50%);
+    bottom:calc(env(safe-area-inset-bottom) + 28px + 13.5vw + 148px); z-index:6;
+    width:min(360px,calc(100vw - env(safe-area-inset-left) - env(safe-area-inset-right) - 16px));
+    max-height:calc(100dvh - env(safe-area-inset-top) - env(safe-area-inset-bottom) - 210px);
+    overflow-y:auto; overscroll-behavior:contain; background:var(--panel); border:1px solid #333;
+    border-radius:14px; padding:10px 12px; display:none;
+    box-shadow:0 12px 32px rgba(0,0,0,.6); }
   #tune.open { display:block; }
+  @media (orientation:landscape) {
+    #tune { left:auto; right:calc(env(safe-area-inset-right) + 10px); transform:none;
+      top:calc(env(safe-area-inset-top) + 10px); bottom:auto;
+      width:min(320px,calc(100vw - 20px));
+      max-height:calc(100dvh - env(safe-area-inset-top) - env(safe-area-inset-bottom) - 150px); }
+  }
   #tune label { display:grid; grid-template-columns:1fr auto; gap:2px 8px; margin:6px 0 10px; font-size:13px; }
   #tune label span.v { color:var(--amber); font-variant-numeric:tabular-nums; }
   #tune input[type=range] { grid-column:1/3; width:100%; accent-color:var(--amber); }
@@ -71,7 +121,7 @@ gtag('js', new Date());
   #start .safety { border:1px solid var(--amber-d); background:#1a1406; color:#ffd27a; border-radius:10px; padding:10px 14px; max-width:420px; }
   #start small { color:var(--mut); max-width:420px; }
   #err { color:#ff7a6a; max-width:420px; }
-  #start { justify-content:safe center; overflow-y:auto; touch-action:pan-y; }
+  #start { justify-content:safe center; overflow-y:auto; touch-action:pan-y; overscroll-behavior:contain; }
   #start > * { flex:none; }
   /* 70 % of the screen's width; smaller when the phone lies on its side, so that it does not cover the road */
   #mark { position:fixed; left:50%; transform:translateX(-50%); bottom:calc(env(safe-area-inset-bottom) + 12px); width:70vw; height:auto; display:none;
@@ -79,15 +129,13 @@ gtag('js', new Date());
   #mark.live { display:block; }
   #mark path { fill:#fff; stroke:#000; stroke-width:7; stroke-linejoin:round; paint-order:stroke; }
   @media (orientation:landscape) { #mark { width:min(45vw,560px); } }
-  #bInfo { position:fixed; right:calc(env(safe-area-inset-right) + 10px); bottom:calc(env(safe-area-inset-bottom) + 10px); width:44px; height:44px; padding:0;
-    border-radius:50%; display:none; align-items:center; justify-content:center; background:#000a; border:1px solid #fff5; color:#fff; transition:opacity .25s; }
+  #bInfo { position:fixed; right:calc(env(safe-area-inset-right) + 10px); top:calc(env(safe-area-inset-top) + 10px); width:44px; height:44px; padding:0;
+    border-radius:50%; display:none; align-items:center; justify-content:center; background:#000a; border:1px solid #fff5; color:#fff; transition:opacity .25s; z-index:4; }
   #bInfo.live { display:flex; }
-  @media (max-width:370px) and (orientation:portrait) { #bInfo { bottom:calc(env(safe-area-inset-bottom) + 24px + 14vw); } }
-  #zoom { position:fixed; left:calc(env(safe-area-inset-left) + 10px); bottom:calc(env(safe-area-inset-bottom) + 24px + 14vw); height:44px; padding:0 15px; display:none; align-items:center;
-    border-radius:22px; background:#000a; border:1px solid #fff5; color:#fff; font-size:15px; font-variant-numeric:tabular-nums; }
+  #zoom { position:fixed; left:calc(env(safe-area-inset-left) + 10px); top:calc(env(safe-area-inset-top) + 10px); height:44px; padding:0 15px; display:none; align-items:center;
+    border-radius:22px; background:#000a; border:1px solid #fff5; color:#fff; font-size:15px; font-variant-numeric:tabular-nums; z-index:4; }
   #zoom.on { display:flex; }
-  @media (orientation:landscape) { #zoom { bottom:calc(env(safe-area-inset-bottom) + 10px); } }
-  #info { position:fixed; inset:0; display:none; align-items:safe center; justify-content:center; overflow-y:auto; touch-action:pan-y; background:#000b; padding:16px; }
+  #info { position:fixed; inset:0; display:none; align-items:safe center; justify-content:center; overflow-y:auto; touch-action:pan-y; overscroll-behavior:contain; background:#000b; padding:16px; }
   #info.open { display:flex; }
   #info .box { position:relative; width:100%; max-width:380px; background:#17171a; border:1px solid #333; border-radius:18px; padding:20px 16px 16px; text-align:center; }
   #info h2 { margin:0 0 6px; color:var(--amber); font-size:22px; }
@@ -128,8 +176,13 @@ gtag('js', new Date());
     border-radius:16px; text-decoration:none; color:#fff; text-align:left; position:relative;
     background:linear-gradient(#141416,#141416) padding-box,
       linear-gradient(45deg,#feda75,#fa7e1e,#d62976,#962fbf,#4f5bd5) border-box;
+    background-color:#141416;
     border:2px solid transparent; box-shadow:0 6px 24px rgba(214,41,118,.28); transition:transform .15s, box-shadow .15s; }
-  .igcard:hover, .igcard:active { transform:translateY(-1px); box-shadow:0 8px 30px rgba(214,41,118,.45); }
+  @media (hover: hover) and (pointer: fine) {
+    .igcard:hover { transform:translateY(-1px); box-shadow:0 8px 30px rgba(214,41,118,.45); }
+    .oss a:hover { border-color:var(--amber); color:#fff; }
+  }
+  .igcard:active { transform:translateY(-1px) scale(0.985); box-shadow:0 8px 30px rgba(214,41,118,.45); }
   .igava { flex:none; width:46px; height:46px; border-radius:50%; padding:2px;
     background:linear-gradient(45deg,#feda75,#fa7e1e,#d62976,#962fbf,#4f5bd5); }
   .igava span { display:flex; align-items:center; justify-content:center; width:100%; height:100%; border-radius:50%;
@@ -141,11 +194,10 @@ gtag('js', new Date());
     white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
   .igtxt em svg { flex:none; }
   .igbtn { flex:none; padding:8px 14px; border-radius:999px; font-weight:700; font-size:13px; color:#fff;
-    background:linear-gradient(45deg,#fa7e1e,#d62976,#962fbf); box-shadow:0 2px 10px rgba(214,41,118,.5); }
+    background:linear-gradient(45deg,#c43e00,#c2185b,#8b28b0); box-shadow:0 2px 10px rgba(214,41,118,.5); }
   #tune .igcard { margin:8px 0 2px; max-width:none; }
-  .oss { color:#888; font-size:12.5px; display:flex; align-items:center; gap:6px; justify-content:center; flex-wrap:wrap; }
+  .oss { color:#a0a0a0; font-size:12.5px; display:flex; align-items:center; gap:6px; justify-content:center; flex-wrap:wrap; }
   .oss a { color:#ddd; text-decoration:none; border:1px solid #333; border-radius:999px; padding:4px 10px; display:inline-flex; align-items:center; gap:6px; }
-  .oss a:hover { border-color:var(--amber); color:#fff; }
   #tune .oss { margin-top:10px; }
   #tune .igcard { gap:9px; padding:8px 9px; }
   #tune .igava { width:36px; height:36px; }
@@ -164,18 +216,22 @@ gtag('js', new Date());
 <svg id="mark" viewBox="2 -83 623 116" role="img" aria-label="FogVision.in"><path d="M50 -69.8V-58.5H20.9V-40.6H43.2V-29.5H20.9V0H6.9V-69.8ZM57.4 -27.7Q57.4 -36.2 61.2 -42.7Q64.9 -49.2 71.4 -52.8Q77.9 -56.3 85.9 -56.3Q93.9 -56.3 100.4 -52.8Q106.9 -49.2 110.7 -42.7Q114.4 -36.2 114.4 -27.7Q114.4 -19.2 110.6 -12.7Q106.7 -6.2 100.2 -2.6Q93.6 0.9 85.5 0.9Q77.5 0.9 71.1 -2.6Q64.7 -6.2 61 -12.7Q57.4 -19.2 57.4 -27.7ZM100 -27.7Q100 -35.6 95.8 -39.9Q91.7 -44.1 85.7 -44.1Q79.7 -44.1 75.7 -39.9Q71.6 -35.6 71.6 -27.7Q71.6 -19.8 75.5 -15.6Q79.5 -11.3 85.5 -11.3Q89.3 -11.3 92.7 -13.2Q96 -15 98 -18.7Q100 -22.4 100 -27.7ZM165.7 -47.5V-55.4H179.8V0.4Q179.8 8.1 176.7 14.2Q173.6 20.2 167.4 23.8Q161.2 27.3 152.4 27.3Q140.6 27.3 133.1 21.8Q125.5 16.3 124.5 6.8H138.4Q139.5 10.6 143.2 12.9Q146.8 15.1 152 15.1Q158.1 15.1 161.9 11.5Q165.7 7.8 165.7 0.4V-8.2Q163 -4.3 158.2 -1.7Q153.5 0.9 147.4 0.9Q140.4 0.9 134.6 -2.7Q128.8 -6.3 125.5 -12.9Q122.1 -19.4 122.1 -27.9Q122.1 -36.3 125.5 -42.8Q128.8 -49.3 134.6 -52.8Q140.3 -56.3 147.4 -56.3Q153.6 -56.3 158.3 -53.9Q163 -51.4 165.7 -47.5ZM151 -44Q147.1 -44 143.8 -42.1Q140.5 -40.2 138.4 -36.5Q136.4 -32.9 136.4 -27.9Q136.4 -22.9 138.4 -19.2Q140.5 -15.4 143.9 -13.4Q147.2 -11.4 151 -11.4Q154.9 -11.4 158.3 -13.4Q161.7 -15.3 163.7 -19Q165.7 -22.6 165.7 -27.7Q165.7 -32.8 163.7 -36.5Q161.7 -40.1 158.3 -42Q154.9 -44 151 -44ZM257.2 -69.8 231.6 0H214.6L189 -69.8H204L223.2 -14.3L242.3 -69.8ZM265.1 -70.2Q265.1 -73.7 267.6 -76.1Q270 -78.4 273.7 -78.4Q277.4 -78.4 279.9 -76.1Q282.3 -73.7 282.3 -70.2Q282.3 -66.7 279.9 -64.3Q277.4 -62 273.7 -62Q270 -62 267.6 -64.3Q265.1 -66.7 265.1 -70.2ZM280.6 -55.4V0H266.6V-55.4ZM292.4 -17.5H306.5Q306.9 -14.3 309.7 -12.2Q312.4 -10.1 316.5 -10.1Q320.5 -10.1 322.8 -11.7Q325 -13.3 325 -15.8Q325 -18.5 322.3 -19.9Q319.5 -21.2 313.5 -22.8Q307.3 -24.3 303.4 -25.9Q299.4 -27.5 296.6 -30.8Q293.7 -34.1 293.7 -39.7Q293.7 -44.3 296.4 -48.1Q299 -51.9 304 -54.1Q308.9 -56.3 315.6 -56.3Q325.5 -56.3 331.4 -51.4Q337.3 -46.4 337.9 -38H324.5Q324.2 -41.3 321.8 -43.2Q319.3 -45.2 315.2 -45.2Q311.4 -45.2 309.4 -43.8Q307.3 -42.4 307.3 -39.9Q307.3 -37.1 310.1 -35.7Q312.9 -34.2 318.8 -32.7Q324.8 -31.2 328.7 -29.6Q332.6 -28 335.5 -24.6Q338.3 -21.3 338.4 -15.8Q338.4 -11 335.8 -7.2Q333.1 -3.4 328.2 -1.3Q323.2 0.9 316.6 0.9Q309.8 0.9 304.4 -1.6Q299 -4 295.9 -8.2Q292.7 -12.4 292.4 -17.5ZM349.4 -70.2Q349.4 -73.7 351.9 -76.1Q354.3 -78.4 358 -78.4Q361.7 -78.4 364.2 -76.1Q366.6 -73.7 366.6 -70.2Q366.6 -66.7 364.2 -64.3Q361.7 -62 358 -62Q354.3 -62 351.9 -64.3Q349.4 -66.7 349.4 -70.2ZM364.9 -55.4V0H350.9V-55.4ZM376.2 -27.7Q376.2 -36.2 380 -42.7Q383.7 -49.2 390.2 -52.8Q396.7 -56.3 404.7 -56.3Q412.7 -56.3 419.2 -52.8Q425.7 -49.2 429.5 -42.7Q433.2 -36.2 433.2 -27.7Q433.2 -19.2 429.4 -12.7Q425.5 -6.2 419 -2.6Q412.4 0.9 404.3 0.9Q396.3 0.9 389.9 -2.6Q383.5 -6.2 379.9 -12.7Q376.2 -19.2 376.2 -27.7ZM418.8 -27.7Q418.8 -35.6 414.7 -39.9Q410.5 -44.1 404.5 -44.1Q398.5 -44.1 394.5 -39.9Q390.4 -35.6 390.4 -27.7Q390.4 -19.8 394.4 -15.6Q398.3 -11.3 404.3 -11.3Q408.1 -11.3 411.5 -13.2Q414.8 -15 416.8 -18.7Q418.8 -22.4 418.8 -27.7ZM497.3 -32.5V0H483.3V-30.6Q483.3 -37.2 480 -40.8Q476.7 -44.3 471 -44.3Q465.2 -44.3 461.9 -40.8Q458.5 -37.2 458.5 -30.6V0H444.5V-55.4H458.5V-48.5Q461.3 -52.1 465.7 -54.2Q470 -56.2 475.2 -56.2Q485.1 -56.2 491.2 -50Q497.3 -43.7 497.3 -32.5ZM509.1 -7.5Q509.1 -11 511.6 -13.4Q514 -15.7 517.8 -15.7Q521.5 -15.7 523.9 -13.4Q526.3 -11 526.3 -7.5Q526.3 -4 523.9 -1.6Q521.5 0.7 517.8 0.7Q514 0.7 511.6 -1.6Q509.1 -4 509.1 -7.5ZM537.1 -70.2Q537.1 -73.7 539.5 -76.1Q542 -78.4 545.7 -78.4Q549.4 -78.4 551.9 -76.1Q554.3 -73.7 554.3 -70.2Q554.3 -66.7 551.9 -64.3Q549.4 -62 545.7 -62Q542 -62 539.5 -64.3Q537.1 -66.7 537.1 -70.2ZM552.6 -55.4V0H538.6V-55.4ZM620.2 -32.5V0H606.2V-30.6Q606.2 -37.2 602.9 -40.8Q599.6 -44.3 593.9 -44.3Q588.1 -44.3 584.8 -40.8Q581.4 -37.2 581.4 -30.6V0H567.4V-55.4H581.4V-48.5Q584.2 -52.1 588.5 -54.2Q592.9 -56.2 598.1 -56.2Q608 -56.2 614.1 -50Q620.2 -43.7 620.2 -32.5Z"/></svg>
 
 <div id="bar" class="hidden">
-  <button data-preset="light">Light fog</button>
-  <button data-preset="dense">Dense fog</button>
-  <button data-preset="lane">Lane assist</button>
-  <button data-preset="night">Night boost</button>
-  <button data-preset="toon">Cartoon</button>
-  <button data-preset="off">Off</button>
+  <div class="row modes">
+    <button data-preset="light">Light fog</button>
+    <button data-preset="dense">Dense fog</button>
+    <button data-preset="lane">Lane assist</button>
+    <button data-preset="night">Night boost</button>
+    <button data-preset="toon">Cartoon</button>
+    <button data-preset="off">Off</button>
+  </div>
   <span class="sep"></span>
-  <button id="bCompare">Compare</button>
-  <button id="bTune">Tune</button>
-  <button id="bFull">Fullscreen</button>
-  <button id="bPhoto" title="Test with a photo">Photo</button>
-  <span id="fps">-- fps</span>
+  <div class="row actions">
+    <button id="bCompare">Compare</button>
+    <button id="bTune">Tune</button>
+    <button id="bFull">Fullscreen</button>
+    <button id="bPhoto" title="Test with a photo">Photo</button>
+    <span id="fps">-- fps</span>
+  </div>
 </div>
 
 <div id="tune"><div id="tuneCredit"><a class="igcard" href="https://www.instagram.com/narendra_sisodiya_1983/" target="_blank" rel="noopener" aria-label="Follow Narendra Sisodiya on Instagram"><span class="igava"><span>NS</span></span><span class="igtxt"><small>Built by</small><b>Narendra Sisodiya</b><em><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="5"/><circle cx="12" cy="12" r="4"/><circle cx="17.5" cy="6.5" r="1" fill="currentColor" stroke="none"/></svg>@narendra_sisodiya_1983</em></span><span class="igbtn">Follow</span></a><div class="oss">Free to use · © Narendra Sisodiya <a href="https://github.com/nsisodiya/fog-vision" target="_blank" rel="noopener"><svg width="14" height="14" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0016 8c0-4.42-3.58-8-8-8z"/></svg>Source on GitHub</a></div></div></div>
@@ -334,13 +390,12 @@ var FS_FINAL = HEAD +
   '  float dark = m.r, mean = m.g;\n' +
   '  float dev = texture2D(uDev, v).r / 4.0;\n' +
   '  float t = clamp(1.0 - p_omega*dark/uA, 0.12, 1.0);\n' +
-  '  float J = (Y - uA)/t + uA;\n' +
   '  float mJ = (mean - uA)/t + uA;\n' +
-  '  float dJ = dev/t;\n' +
   '  float lit = smoothstep(0.025, 0.12, mean);\n' +
-  '  float g = mix(1.0, clamp(0.075/(dJ + 0.004), 1.0, p_cgain), lit);\n' +
+  '  float gAdapt = clamp(0.075/(dev + 0.004), 1.0, p_cgain);\n' +
+  '  float g = mix(1.0, min(gAdapt / t, p_cgain), lit);\n' +
   '  float mOut = mix(mJ, 0.42, p_flat*lit);\n' +
-  '  float Yo = mOut + (J - mJ)*g;\n' +
+  '  float Yo = mOut + (Y - mean)*g;\n' +
   '  vec3 K = Yo * mix(vec3(1.0), chroma, 0.45*(1.0 - p_mono));\n' +
   '  K = pow(clamp(K*p_expo, 0.0, 1.0), vec3(p_gam));\n' +
   '  if (p_edge > 0.001) {\n' +
@@ -591,6 +646,31 @@ function estimateAirlight() {
 
 // ---------- Source handling ----------
 var source = null;   // HTMLVideoElement or HTMLImageElement
+var vidGen = 0, vfcId = 0, vfcFired = false, vidDirty = false, lastVidTime = -1, lastPresented = -1, needDraw = true;
+function hasVfc() { return typeof vid.requestVideoFrameCallback === 'function'; }
+function stopVideoTrack() {
+  vidGen++;
+  if (vfcId && typeof vid.cancelVideoFrameCallback === 'function') { try { vid.cancelVideoFrameCallback(vfcId); } catch (e) {} }
+  vfcId = 0; vfcFired = false; vidDirty = false; lastVidTime = -1; lastPresented = -1;
+}
+function scheduleVfc() {
+  if (source !== vid || vfcId || !hasVfc()) return;
+  var gen = vidGen;
+  vfcId = vid.requestVideoFrameCallback(function (now, meta) {
+    if (gen !== vidGen) return;
+    vfcId = 0;
+    vfcFired = true;
+    var pf = meta && typeof meta.presentedFrames === 'number' ? meta.presentedFrames : -1;
+    if (pf >= 0) {
+      if (pf !== lastPresented) { lastPresented = pf; vidDirty = true; }
+    } else {
+      vidDirty = true;
+    }
+    scheduleVfc();
+  });
+}
+function resetVideoTrack() { stopVideoTrack(); resetAcc = true; airA = -1; needDraw = true; scheduleVfc(); }
+
 function srcSize() {
   if (!source) return null;
   var w = source.videoWidth || source.naturalWidth || source.width, h = source.videoHeight || source.naturalHeight || source.height;
@@ -603,47 +683,65 @@ function render() {
   var sz = srcSize();
   if (!sz) return false;
   if (source === vid && vid.readyState < 2) return false;
-  if (!B || sz[0] !== W || sz[1] !== H) alloc(sz[0], sz[1]);
+  var resized = !B || sz[0] !== W || sz[1] !== H;
+  if (resized) alloc(sz[0], sz[1]);
 
-  // upload frame
-  gl.activeTexture(gl.TEXTURE0);
-  gl.bindTexture(gl.TEXTURE_2D, frameTex);
-  gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, true);
-  gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, source);
-  gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
+  var isNew = true;
+  if (source === vid) {
+    if (hasVfc()) {
+      if (resized || vidDirty) { isNew = true; vidDirty = false; }
+      else if (resetAcc && !vfcFired && !vfcId) { isNew = true; }
+      else isNew = false;
+    } else {
+      var ct = vid.currentTime;
+      if (resized || resetAcc || ct !== lastVidTime) { isNew = true; lastVidTime = ct; }
+      else isNew = false;
+    }
+  }
+  if (!isNew && !needDraw) return false;
 
-  var p = state.p;
-  // 1. temporal denoise (ping-pong)
-  gl.useProgram(P.acc.pr);
-  target(B.accB);
-  bindTex(0, frameTex, P.acc.u.uFrame);
-  bindTex(1, B.accA.t, P.acc.u.uPrev);
-  gl.uniform1f(P.acc.u.uK, resetAcc ? 1 : 1 - p.nr);
-  draw();
-  var t = B.accA; B.accA = B.accB; B.accB = t;
-  resetAcc = false;
-  var acc = B.accA;
+  var p = state.p, acc = B.accA;
+  if (isNew) {
+    // upload frame
+    gl.activeTexture(gl.TEXTURE0);
+    gl.bindTexture(gl.TEXTURE_2D, frameTex);
+    gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, true);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, source);
+    gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
 
-  // 2. local dark channel + mean luminance at 1/8, blurred
-  gl.useProgram(P.down1.pr);
-  target(B.mean);
-  bindTex(0, acc.t, P.down1.u.uSrc);
-  gl.uniform2f(P.down1.u.uTs, 1/W, 1/H);
-  draw();
-  blur2(B.mean, B.meanT);
+    // 1. temporal denoise (ping-pong)
+    gl.useProgram(P.acc.pr);
+    target(B.accB);
+    bindTex(0, frameTex, P.acc.u.uFrame);
+    bindTex(1, B.accA.t, P.acc.u.uPrev);
+    gl.uniform1f(P.acc.u.uK, resetAcc ? 1 : 1 - p.nr);
+    draw();
+    var t = B.accA; B.accA = B.accB; B.accB = t;
+    resetAcc = false;
+    acc = B.accA;
 
-  // 3. local mean absolute deviation at 1/8, blurred
-  gl.useProgram(P.down2.pr);
-  target(B.dev);
-  bindTex(0, acc.t, P.down2.u.uSrc);
-  bindTex(1, B.mean.t, P.down2.u.uMean);
-  gl.uniform2f(P.down2.u.uTs, 1/W, 1/H);
-  draw();
-  blur2(B.dev, B.devT);
+    // 2. local dark channel + mean luminance at 1/8, blurred
+    gl.useProgram(P.down1.pr);
+    target(B.mean);
+    bindTex(0, acc.t, P.down1.u.uSrc);
+    gl.uniform2f(P.down1.u.uTs, 1/W, 1/H);
+    draw();
+    blur2(B.mean, B.meanT);
 
-  // 4. airlight
-  if (airA < 0 || frameNo % 6 === 0) estimateAirlight();
-  frameNo++;
+    // 3. local mean absolute deviation at 1/8, blurred
+    gl.useProgram(P.down2.pr);
+    target(B.dev);
+    bindTex(0, acc.t, P.down2.u.uSrc);
+    bindTex(1, B.mean.t, P.down2.u.uMean);
+    gl.uniform2f(P.down2.u.uTs, 1/W, 1/H);
+    draw();
+    blur2(B.dev, B.devT);
+
+    // 4. airlight
+    if (airA < 0 || frameNo % 6 === 0) estimateAirlight();
+    frameNo++;
+  }
+  needDraw = false;
 
   // 5. final
   var f = P.fin, toon = p.toon > 0.5;
@@ -662,7 +760,7 @@ function render() {
   gl.uniform1f(f.u.uLineW, lineW());
   draw();
   if (toon) renderToon(p);
-  return true;
+  return isNew;
 }
 
 // ---------- Loop / FPS ----------
@@ -754,7 +852,7 @@ function startCamera() {
     stream = s;
     vid.srcObject = s;
     var pl = vid.play(); if (pl && pl.catch) pl.catch(function () {});
-    source = vid; resetAcc = true; airA = -1;
+    source = vid; resetVideoTrack();
     enterApp();
     count('camera_started'); countMode(); if (refused) count('camera_recovered');
   }).catch(function (e) {
@@ -782,7 +880,7 @@ fileIn.addEventListener('change', function () {
   var img = new Image();
   img.onload = function () {
     if (stream) { stream.getTracks().forEach(function (t) { t.stop(); }); stream = null; vid.srcObject = null; }
-    source = img; resetAcc = true; airA = -1;
+    source = img; stopVideoTrack(); resetAcc = true; airA = -1; needDraw = true;
     enterApp();
   };
   img.onerror = function () { errEl.textContent = 'Could not read that image.'; };
@@ -801,11 +899,11 @@ Array.prototype.forEach.call(document.querySelectorAll('[data-preset]'), functio
   b.addEventListener('click', function () {
     var k = b.getAttribute('data-preset');
     state.preset = k; state.p = Object.assign({}, PRESETS[k]);
-    syncSliders(); refreshButtons(); save(); countMode();
+    syncSliders(); refreshButtons(); save(); needDraw = true; countMode();
   });
 });
-$('bCompare').addEventListener('click', function () { state.compare = !state.compare; refreshButtons(); });
-$('bTune').addEventListener('click', function () { tune.classList.toggle('open'); refreshButtons(); });
+$('bCompare').addEventListener('click', function () { state.compare = !state.compare; needDraw = true; refreshButtons(); });
+$('bTune').addEventListener('click', function () { tune.classList.toggle('open'); positionTune(); refreshButtons(); });
 $('bFull').addEventListener('click', function () {
   var d = document, el = d.documentElement;
   var isFs = d.fullscreenElement || d.webkitFullscreenElement;
@@ -828,7 +926,7 @@ PARAMS.forEach(function (d) {
   inp.type = 'range'; inp.min = d.min; inp.max = d.max; inp.step = d.step;
   inp.addEventListener('input', function () {
     state.p[d.k] = parseFloat(inp.value); val.textContent = (+inp.value).toFixed(2);
-    state.preset = 'custom'; refreshButtons(); save();
+    state.preset = 'custom'; needDraw = true; refreshButtons(); save();
   });
   lab.appendChild(name); lab.appendChild(val); lab.appendChild(inp);
   tune.insertBefore(lab, document.getElementById('tuneCredit'));
@@ -839,12 +937,26 @@ function syncSliders() {
 }
 syncSliders(); refreshButtons();
 
+function positionTune() {
+  if (!tune.classList.contains('open')) return;
+  var r = bar.getBoundingClientRect();
+  var gap = 8, isLand = window.innerWidth > window.innerHeight;
+  if (isLand) {
+    tune.style.bottom = '';
+    tune.style.maxHeight = Math.max(120, r.top - gap - 16) + 'px';
+  } else {
+    var bottomPx = Math.max(gap, window.innerHeight - r.top + gap);
+    tune.style.bottom = bottomPx + 'px';
+    tune.style.maxHeight = Math.max(140, r.top - gap - 56) + 'px';
+  }
+}
 function showUI(on) {
   uiVisible = on;
   bar.classList.toggle('hidden', !on);
   tune.classList.toggle('hidden', !on);
   $('bInfo').classList.toggle('hidden', !on);
   $('zoom').classList.toggle('hidden', !on);
+  if (on) positionTune();
   wakeUI();
 }
 // Less to look at while driving: the controls go away after 8 seconds without a touch. A tap on the picture brings them back.
@@ -895,7 +1007,7 @@ function pinch() {
 }
 var grip = null;
 $('zoom').addEventListener('click', resetZoom);
-window.addEventListener('resize', applyZoom);
+window.addEventListener('resize', function () { applyZoom(); positionTune(); needDraw = true; });
 cv.addEventListener('wheel', function (e) { e.preventDefault(); zoomTo(zoom * Math.exp(-e.deltaY * 0.002), e.clientX, e.clientY, e.clientX, e.clientY); }, { passive:false });
 
 cv.addEventListener('pointerdown', function (e) {
@@ -920,7 +1032,7 @@ cv.addEventListener('pointermove', function (e) {
     return;
   }
   if (ptr && ptr.id === e.pointerId) {
-    if (ptr.drag) { state.split = splitFromEvent(e); return; }
+    if (ptr.drag) { state.split = splitFromEvent(e); needDraw = true; return; }
     if (Math.hypot(e.clientX - ptr.x, e.clientY - ptr.y) >= 10) ptr.far = true;
     if (!ptr.far) return;
   }
@@ -964,7 +1076,7 @@ window.__fog = { state:state, get A() { return airA; }, get size() { return [W, 
   get frames() { return frameNo; },
   buffers: function () { return B ? BUFS.slice() : []; },
   // Test harnesses only: feed any <canvas>/<img>/<video> through the pipeline.
-  setSource: function (el) { source = el; resetAcc = true; airA = -1; enterApp(); },
+  setSource: function (el) { source = el; if (el === vid) resetVideoTrack(); else { stopVideoTrack(); resetAcc = true; airA = -1; needDraw = true; } enterApp(); },
   read: function (name) {
     var r = B && B[name]; if (!r) return null;
     var px = new Uint8Array(r.w * r.h * 4);
