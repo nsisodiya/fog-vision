@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="fog_bg">#0B0C0E</color>
+    <color name="fog_amber">#FFB300</color>
+    <color name="fog_black">#000000</color>
+</resources>

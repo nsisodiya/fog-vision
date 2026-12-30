@@ -1,0 +1,41 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+
+    <!-- Road edge strokes -->
+    <path
+        android:fillColor="#00000000"
+        android:strokeColor="#FFFFFF"
+        android:strokeWidth="2.2"
+        android:strokeLineCap="round"
+        android:pathData="M48,53 L28,96 M60,53 L80,96" />
+
+    <!-- Center lane dashes -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M53.1,56 L54.9,56 L55.4,63.5 L52.6,63.5 Z" />
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M52.3,68.5 L55.7,68.5 L56.5,81 L51.5,81 Z" />
+
+    <!-- Fog bands -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:fillAlpha="0.55"
+        android:pathData="M35,33 H73 A2.5,2.5 0 0 1 73,38 H35 A2.5,2.5 0 0 1 35,33 Z" />
+    <path
+        android:fillColor="#FFFFFF"
+        android:fillAlpha="0.7"
+        android:pathData="M27,41 H81 A3,3 0 0 1 81,47 H27 A3,3 0 0 1 27,41 Z" />
+
+    <!-- Horizon reticle -->
+    <path
+        android:fillColor="#00000000"
+        android:strokeColor="#FFFFFF"
+        android:strokeWidth="2.8"
+        android:strokeLineJoin="round"
+        android:pathData="M48,40.5 H60 A1.5,1.5 0 0 1 61.5,42 V52 A1.5,1.5 0 0 1 60,53.5 H48 A1.5,1.5 0 0 1 46.5,52 V42 A1.5,1.5 0 0 1 48,40.5 Z" />
+</vector>
